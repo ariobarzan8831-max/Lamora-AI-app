@@ -20,14 +20,17 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Gradle
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
 
       - name: Build APK
+        working-directory: Lamora-Android-GitHub-Project
         run: gradle assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Lamora-APK
-          path: app/build/outputs/apk/debug/*.apk
+          path: Lamora-Android-GitHub-Project/app/build/outputs/apk/debug/*.apk
