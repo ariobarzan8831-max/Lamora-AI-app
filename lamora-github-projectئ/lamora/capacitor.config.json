@@ -1,0 +1,6 @@
+{
+  "appId": "com.ariobarzan.lamora",
+  "appName": "Lamora",
+  "webDir": "www",
+  "android": { "allowMixedContent": false }
+}
