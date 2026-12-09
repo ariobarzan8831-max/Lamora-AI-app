@@ -1,0 +1,55 @@
+name: Deploy Lamora web version
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Detect web directory
+        id: web
+        shell: bash
+        run: |
+          if [ -f "www/index.html" ]; then
+            WEB_DIR="www"
+          elif [ -f "lamora/www/index.html" ]; then
+            WEB_DIR="lamora/www"
+          else
+            echo "::error::Could not find www/index.html in repository root or lamora/www/."
+            ls -la
+            exit 1
+          fi
+          echo "dir=$WEB_DIR" >> "$GITHUB_OUTPUT"
+          echo "Using web directory: $WEB_DIR"
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload website artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ steps.web.outputs.dir }}
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
