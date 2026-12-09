@@ -4,37 +4,42 @@ name: Build Lamora Android APK
 on:
   push:
     branches: [main]
+    paths:
+      - "lamora/**"
+      - ".github/workflows/build-apk.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: lamora-build-${{ github.ref }}
+  group: lamora-android-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
     name: Build Lamora APK
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
+      - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: lamora/package.json
 
-      - name: Setup Java
+      - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
 
-      - name: Check project files
+      - name: Verify project files
         working-directory: lamora
         run: |
           test -f package.json
@@ -42,16 +47,24 @@ jobs:
           test -f www/index.html
           test -f www/native-speech.js
           test -f assets/icon-1024.png
+          for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            test -f "android-icons/mipmap-$d/ic_launcher.png"
+            test -f "android-icons/mipmap-$d/ic_launcher_round.png"
+          done
 
-      - name: Install dependencies
+      - name: Install Capacitor and native plugins
         working-directory: lamora
         run: npm install --no-audit --no-fund
 
-      - name: Create Android project
+      - name: Add Android platform
         working-directory: lamora
         run: npx cap add android
 
-      - name: Configure Android permissions
+      - name: Sync web app and native plugins
+        working-directory: lamora
+        run: npx cap sync android
+
+      - name: Configure Android permissions and speech recognition visibility
         working-directory: lamora
         run: |
           python3 - <<'PY'
@@ -59,53 +72,77 @@ jobs:
           from pathlib import Path
 
           ET.register_namespace('android', 'http://schemas.android.com/apk/res/android')
-          p = Path('android/app/src/main/AndroidManifest.xml')
-          tree = ET.parse(p)
+          manifest = Path('android/app/src/main/AndroidManifest.xml')
+          tree = ET.parse(manifest)
           root = tree.getroot()
-          ns = '{http://schemas.android.com/apk/res/android}'
+          android = '{http://schemas.android.com/apk/res/android}'
 
-          permissions = [
+          required = [
               'android.permission.INTERNET',
               'android.permission.RECORD_AUDIO',
-              'android.permission.MODIFY_AUDIO_SETTINGS'
+              'android.permission.MODIFY_AUDIO_SETTINGS',
           ]
 
           existing = {
-              item.get(ns + 'name')
-              for item in root.findall('uses-permission')
+              node.get(android + 'name')
+              for node in root.findall('uses-permission')
           }
 
-          for permission in permissions:
+          for permission in required:
               if permission not in existing:
-                  item = ET.Element('uses-permission')
-                  item.set(ns + 'name', permission)
-                  root.insert(0, item)
+                  node = ET.Element('uses-permission')
+                  node.set(android + 'name', permission)
+                  root.insert(0, node)
 
-          tree.write(p, encoding='utf-8', xml_declaration=True)
+          queries = root.find('queries')
+          if queries is None:
+              queries = ET.Element('queries')
+              app = root.find('application')
+              root.insert(
+                  list(root).index(app) if app is not None else len(root),
+                  queries
+              )
+
+          speech_action = 'android.speech.RecognitionService'
+
+          found = any(
+              action.get(android + 'name') == speech_action
+              for intent in queries.findall('intent')
+              for action in intent.findall('action')
+          )
+
+          if not found:
+              intent = ET.SubElement(queries, 'intent')
+              action = ET.SubElement(intent, 'action')
+              action.set(android + 'name', speech_action)
+
+          tree.write(manifest, encoding='utf-8', xml_declaration=True)
           PY
 
-      - name: Apply Lamora launcher icons
+      - name: Install Lamora launcher icons
         working-directory: lamora
         run: |
           RES=android/app/src/main/res
 
+          rm -rf "$RES/mipmap-anydpi-v26"
+
           for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
             mkdir -p "$RES/mipmap-$d"
-            cp "android-icons/mipmap-$d/ic_launcher.png" "$RES/mipmap-$d/"
-            cp "android-icons/mipmap-$d/ic_launcher_round.png" "$RES/mipmap-$d/"
+
+            cp "android-icons/mipmap-$d/ic_launcher.png" \
+              "$RES/mipmap-$d/ic_launcher.png"
+
+            cp "android-icons/mipmap-$d/ic_launcher_round.png" \
+              "$RES/mipmap-$d/ic_launcher_round.png"
           done
 
-      - name: Sync Capacitor
-        working-directory: lamora
-        run: npx cap sync android
-
-      - name: Build APK
+      - name: Build debug APK
         working-directory: lamora/android
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug
+          ./gradlew --no-daemon --stacktrace assembleDebug
 
-      - name: Upload APK
+      - name: Upload installable APK
         uses: actions/upload-artifact@v4
         with:
           name: Lamora-Android-APK
