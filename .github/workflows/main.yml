@@ -1,0 +1,476 @@
+name: Build Lamora APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '8.7'
+
+      - name: Create Android project
+        run: |
+          set -e
+          HTML=$(find . -maxdepth 1 -iname 'index.html' | head -n1)
+          ICON=$(find . -maxdepth 1 -iname 'icon.png' | head -n1)
+          [ -n "$HTML" ] || { echo "::error::index.html is missing in the repository root"; exit 1; }
+          [ -n "$ICON" ] || { echo "::error::icon.png is missing in the repository root"; exit 1; }
+
+          P=android/app/src/main
+          J=$P/java/com/ariobarzan/lamora
+          R=$P/res
+          mkdir -p $J $P/assets $R/values $R/mipmap-anydpi-v26
+          cp "$HTML" $P/assets/index.html
+
+          # ---------- Icon ----------
+          command -v convert >/dev/null || { sudo apt-get update && sudo apt-get install -y imagemagick; }
+          for d in mdpi:48:108 hdpi:72:162 xhdpi:96:216 xxhdpi:144:324 xxxhdpi:192:432; do
+            IFS=: read name s f <<< "$d"
+            mkdir -p $R/mipmap-$name
+            convert "$ICON" -resize ${s}x${s} PNG32:$R/mipmap-$name/ic_launcher.png
+            cp $R/mipmap-$name/ic_launcher.png $R/mipmap-$name/ic_launcher_round.png
+            art=$(( f * 68 / 108 ))
+            convert "$ICON" -resize ${art}x${art} -background none -gravity center -extent ${f}x${f} PNG32:$R/mipmap-$name/ic_foreground.png
+          done
+          for n in ic_launcher ic_launcher_round; do
+          cat > $R/mipmap-anydpi-v26/$n.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_bg"/>
+              <foreground android:drawable="@mipmap/ic_foreground"/>
+          </adaptive-icon>
+          XML
+          done
+
+          cat > $R/values/values.xml <<'XML'
+          <resources>
+              <string name="app_name">Lamora</string>
+              <color name="ic_bg">#D8D2EC</color>
+              <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
+                  <item name="android:windowBackground">@android:color/black</item>
+                  <item name="android:statusBarColor">#000000</item>
+                  <item name="android:navigationBarColor">#000000</item>
+              </style>
+          </resources>
+          XML
+
+          cat > $P/AndroidManifest.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET"/>
+              <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+              <queries>
+                  <intent><action android:name="android.speech.RecognitionService"/></intent>
+                  <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
+              </queries>
+              <application
+                  android:label="@string/app_name"
+                  android:icon="@mipmap/ic_launcher"
+                  android:roundIcon="@mipmap/ic_launcher_round"
+                  android:theme="@style/AppTheme">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:windowSoftInputMode="adjustResize"
+                      android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          XML
+
+          cat > android/settings.gradle <<'G'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = "Lamora"
+          include ':app'
+          G
+          echo "plugins { id 'com.android.application' version '8.5.2' apply false }" > android/build.gradle
+          echo "android.useAndroidX=true" > android/gradle.properties
+
+          cat > android/app/build.gradle <<'G'
+          plugins { id 'com.android.application' }
+          android {
+              namespace 'com.ariobarzan.lamora'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'com.ariobarzan.lamora'
+                  minSdk 24
+                  targetSdk 34
+                  versionCode Integer.parseInt(System.getenv('GITHUB_RUN_NUMBER') ?: '1')
+                  versionName '1.0'
+              }
+              signingConfigs {
+                  fixed {
+                      storeFile file('lamora.p12')
+                      storeType 'PKCS12'
+                      storePassword 'lamora123'
+                      keyAlias 'lamora'
+                      keyPassword 'lamora123'
+                  }
+              }
+              buildTypes { debug { signingConfig signingConfigs.fixed } }
+          }
+          dependencies { implementation 'androidx.webkit:webkit:1.11.0' }
+          G
+
+          # Fixed signing key, so new builds install over old ones
+          base64 -d > android/app/lamora.p12 <<'KEY'
+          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
+          FtgZCr3VpHuv5lrgV20CAicQ
+          KEY
+
+          cat > $J/MainActivity.java <<'JAVA'
+          package com.ariobarzan.lamora;
+
+          import android.Manifest;
+          import android.app.Activity;
+          import android.content.ContentValues;
+          import android.content.Intent;
+          import android.content.pm.PackageManager;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.os.Environment;
+          import android.provider.MediaStore;
+          import android.speech.RecognitionListener;
+          import android.speech.RecognizerIntent;
+          import android.speech.SpeechRecognizer;
+          import android.speech.tts.TextToSpeech;
+          import android.speech.tts.UtteranceProgressListener;
+          import android.util.Base64;
+          import android.webkit.*;
+          import android.widget.Toast;
+          import androidx.webkit.WebViewAssetLoader;
+          import org.json.JSONObject;
+          import java.io.File;
+          import java.io.FileOutputStream;
+          import java.io.OutputStream;
+          import java.util.ArrayList;
+          import java.util.Locale;
+
+          public class MainActivity extends Activity {
+              private static final String HOST = "appassets.androidplatform.net";
+              private WebView web;
+              private ValueCallback<Uri[]> fileCallback;
+              private SpeechRecognizer recognizer;
+              private TextToSpeech tts;
+              private int srSession;
+              private String srLang = "fa-IR";
+
+              @Override
+              protected void onCreate(Bundle state) {
+                  super.onCreate(state);
+                  web = new WebView(this);
+                  web.setBackgroundColor(0xFF000000);
+                  setContentView(web);
+
+                  WebSettings s = web.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  s.setDatabaseEnabled(true);
+                  s.setMediaPlaybackRequiresUserGesture(false);
+
+                  final WebViewAssetLoader loader = new WebViewAssetLoader.Builder()
+                      .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
+                      .build();
+
+                  web.setWebViewClient(new WebViewClient() {
+                      @Override
+                      public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                          return loader.shouldInterceptRequest(r.getUrl());
+                      }
+                      @Override
+                      public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                          Uri u = r.getUrl();
+                          if (HOST.equals(u.getHost()) || !r.isForMainFrame()) return false;
+                          try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception ignored) { }
+                          return true;
+                      }
+                  });
+                  web.setWebChromeClient(new WebChromeClient() {
+                      @Override
+                      public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+                          if (fileCallback != null) fileCallback.onReceiveValue(null);
+                          fileCallback = cb;
+                          Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+                          i.addCategory(Intent.CATEGORY_OPENABLE);
+                          i.setType("*/*");
+                          i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                          try { startActivityForResult(i, 1); }
+                          catch (Exception e) { fileCallback = null; return false; }
+                          return true;
+                      }
+                  });
+
+                  tts = new TextToSpeech(this, status -> { });
+                  tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                      @Override public void onStart(String id) { }
+                      @Override public void onDone(String id) { js("__lmTTS(" + id + ")"); }
+                      @Override public void onError(String id) { js("__lmTTS(" + id + ")"); }
+                  });
+
+                  web.addJavascriptInterface(new Bridge(), "AndroidBridge");
+                  web.loadUrl("https://" + HOST + "/assets/index.html");
+              }
+
+              private void js(final String code) {
+                  runOnUiThread(() -> { if (web != null) web.evaluateJavascript(code, null); });
+              }
+
+              private void stopRecognizer() {
+                  if (recognizer != null) { recognizer.destroy(); recognizer = null; }
+              }
+
+              private void startRecognizer() {
+                  stopRecognizer();
+                  final int id = srSession;
+                  if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+                      js("__lmSR(" + id + ",'error','service-not-allowed')");
+                      js("__lmSR(" + id + ",'end','')");
+                      return;
+                  }
+                  recognizer = SpeechRecognizer.createSpeechRecognizer(this);
+                  recognizer.setRecognitionListener(new RecognitionListener() {
+                      private void send(String type, Bundle b) {
+                          ArrayList<String> l = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                          if (l != null && !l.isEmpty())
+                              js("__lmSR(" + id + ",'" + type + "'," + JSONObject.quote(l.get(0)) + ")");
+                      }
+                      @Override public void onPartialResults(Bundle b) { send("partial", b); }
+                      @Override public void onResults(Bundle b) { send("final", b); js("__lmSR(" + id + ",'end','')"); }
+                      @Override public void onError(int e) {
+                          String n = (e == SpeechRecognizer.ERROR_NO_MATCH || e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) ? "no-speech" : "network";
+                          js("__lmSR(" + id + ",'error','" + n + "')");
+                          js("__lmSR(" + id + ",'end','')");
+                      }
+                      @Override public void onReadyForSpeech(Bundle b) { }
+                      @Override public void onBeginningOfSpeech() { }
+                      @Override public void onRmsChanged(float v) { }
+                      @Override public void onBufferReceived(byte[] b) { }
+                      @Override public void onEndOfSpeech() { }
+                      @Override public void onEvent(int t, Bundle b) { }
+                  });
+                  Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                  i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                  i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, srLang);
+                  i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+                  recognizer.startListening(i);
+              }
+
+              class Bridge {
+                  @JavascriptInterface public void listen(final int id, final String lang) {
+                      runOnUiThread(() -> {
+                          srSession = id;
+                          srLang = lang;
+                          if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+                              requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 2);
+                          else startRecognizer();
+                      });
+                  }
+                  @JavascriptInterface public void stopListening() { runOnUiThread(() -> stopRecognizer()); }
+                  @JavascriptInterface public void speak(int id, String text, String lang, float rate) {
+                      int r = tts.setLanguage(Locale.forLanguageTag(lang));
+                      tts.setSpeechRate(rate);
+                      int max = TextToSpeech.getMaxSpeechInputLength();
+                      if (text.length() > max) text = text.substring(0, max);
+                      if (r < 0 || tts.speak(text, TextToSpeech.QUEUE_ADD, null, String.valueOf(id)) != TextToSpeech.SUCCESS)
+                          js("__lmTTS(" + id + ")");
+                  }
+                  @JavascriptInterface public void stopSpeaking() { tts.stop(); }
+                  @JavascriptInterface public void save(String name, String mime, String data) {
+                      String msg = "ذخیره شد در پوشه Downloads";
+                      try {
+                          byte[] bytes = Base64.decode(data, Base64.DEFAULT);
+                          name = name.replaceAll("[\\\\/:*?\"<>|]", "_");
+                          OutputStream out;
+                          if (Build.VERSION.SDK_INT >= 29) {
+                              ContentValues v = new ContentValues();
+                              v.put(MediaStore.Downloads.DISPLAY_NAME, name);
+                              v.put(MediaStore.Downloads.MIME_TYPE, mime);
+                              out = getContentResolver().openOutputStream(
+                                  getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v));
+                          } else {
+                              File f = new File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), name);
+                              out = new FileOutputStream(f);
+                              msg = "ذخیره شد: " + f.getAbsolutePath();
+                          }
+                          out.write(bytes);
+                          out.close();
+                      } catch (Exception e) { msg = "ذخیره نشد"; }
+                      final String m = msg;
+                      runOnUiThread(() -> Toast.makeText(MainActivity.this, m, Toast.LENGTH_LONG).show());
+                  }
+              }
+
+              @Override
+              public void onRequestPermissionsResult(int code, String[] p, int[] res) {
+                  if (code != 2) return;
+                  if (res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED) startRecognizer();
+                  else {
+                      js("__lmSR(" + srSession + ",'error','not-allowed')");
+                      js("__lmSR(" + srSession + ",'end','')");
+                  }
+              }
+
+              @Override
+              protected void onActivityResult(int code, int result, Intent data) {
+                  if (code != 1 || fileCallback == null) return;
+                  Uri[] uris = null;
+                  if (result == RESULT_OK && data != null) {
+                      if (data.getClipData() != null) {
+                          uris = new Uri[data.getClipData().getItemCount()];
+                          for (int i = 0; i < uris.length; i++) uris[i] = data.getClipData().getItemAt(i).getUri();
+                      } else if (data.getData() != null) uris = new Uri[]{data.getData()};
+                  }
+                  fileCallback.onReceiveValue(uris);
+                  fileCallback = null;
+              }
+
+              @Override
+              public void onBackPressed() {
+                  if (web.canGoBack()) web.goBack(); else super.onBackPressed();
+              }
+
+              @Override
+              protected void onDestroy() {
+                  stopRecognizer();
+                  if (tts != null) tts.shutdown();
+                  web.destroy();
+                  web = null;
+                  super.onDestroy();
+              }
+          }
+          JAVA
+
+          cat > $P/assets/native-speech.js <<'JS'
+          (function () {
+            var B = window.AndroidBridge;
+            if (!B) return;
+            var session = 0, current = null;
+            function Rec() { this.lang = 'fa-IR'; }
+            Rec.prototype.start = function () { current = this; this._id = ++session; this._ended = false; B.listen(this._id, this.lang); };
+            Rec.prototype.stop = Rec.prototype.abort = function () {
+              if (current !== this) return;
+              B.stopListening(); current = null;
+              if (this.onend) this.onend();
+            };
+            window.__lmSR = function (id, type, value) {
+              var r = current;
+              if (!r || r._id !== id) return;
+              if (type === 'error') { if (r.onerror) r.onerror({ error: value }); return; }
+              if (type === 'end') { current = null; if (r.onend) r.onend(); return; }
+              var res = [{ transcript: value }];
+              res.isFinal = type === 'final';
+              if (r.onresult) r.onresult({ resultIndex: 0, results: [res] });
+            };
+            window.SpeechRecognition = window.webkitSpeechRecognition = Rec;
+
+            var pending = {}, uid = 0;
+            window.SpeechSynthesisUtterance = function (t) { this.text = t || ''; this.lang = 'fa-IR'; this.rate = 1; };
+            window.__lmTTS = function (id) {
+              var u = pending[id];
+              delete pending[id];
+              if (u && u.onend) u.onend({});
+            };
+            Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: {
+              speak: function (u) { var id = ++uid; pending[id] = u; B.speak(id, String(u.text), u.lang || 'fa-IR', u.rate || 1); },
+              cancel: function () { pending = {}; B.stopSpeaking(); },
+              pause: function () {}, resume: function () {},
+              getVoices: function () { return [{ lang: 'fa-IR', name: 'Android' }]; },
+              get speaking() { return Object.keys(pending).length > 0; }
+            }});
+
+            // Downloads (blob: and data: links)
+            var blobs = {}, make = URL.createObjectURL.bind(URL);
+            URL.createObjectURL = function (b) { var u = make(b); blobs[u] = b; return u; };
+            function save(a) {
+              var href = a.href, name = a.getAttribute('download') || 'lamora-file';
+              if (href.indexOf('data:') === 0) {
+                var head = href.slice(5, href.indexOf(',')), body = href.slice(href.indexOf(',') + 1);
+                if (head.indexOf('base64') < 0) body = btoa(unescape(encodeURIComponent(decodeURIComponent(body))));
+                B.save(name, head.split(';')[0] || 'application/octet-stream', body);
+                return true;
+              }
+              var blob = blobs[href];
+              if (!blob) return false;
+              var fr = new FileReader();
+              fr.onload = function () { B.save(name, blob.type || 'application/octet-stream', fr.result.split(',')[1] || ''); };
+              fr.readAsDataURL(blob);
+              return true;
+            }
+            var click = HTMLAnchorElement.prototype.click;
+            HTMLAnchorElement.prototype.click = function () {
+              if (this.hasAttribute('download') && save(this)) return;
+              click.call(this);
+            };
+            document.addEventListener('click', function (e) {
+              var a = e.target.closest && e.target.closest('a[download]');
+              if (a && save(a)) e.preventDefault();
+            }, true);
+          })();
+          JS
+
+      - name: Build APK
+        run: gradle -p android assembleDebug --no-daemon
+
+      - name: Check icon is inside the APK
+        run: |
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          AAPT=$(ls $ANDROID_HOME/build-tools/*/aapt | sort -V | tail -n1)
+          $AAPT dump badging $APK | grep -E "^application-icon|^application:"
+          $AAPT dump badging $APK | grep -q "^application-icon" || { echo "::error::Icon not found"; exit 1; }
+          cp $APK Lamora.apk
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Lamora-APK
+          path: Lamora.apk
