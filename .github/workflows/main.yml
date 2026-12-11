@@ -124,7 +124,8 @@ jobs:
                       keyPassword 'lamora123'
                   }
               }
-              buildTypes { debug { signingConfig signingConfigs.fixed } }
+              buildTypes { release { signingConfig signingConfigs.fixed; minifyEnabled false } }
+              lint { checkReleaseBuilds false }
           }
           dependencies { implementation 'androidx.webkit:webkit:1.11.0' }
           G
@@ -460,11 +461,11 @@ jobs:
           JS
 
       - name: Build APK
-        run: gradle -p android assembleDebug --no-daemon
+        run: gradle -p android assembleRelease --no-daemon
 
       - name: Check icon is inside the APK
         run: |
-          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          APK=android/app/build/outputs/apk/release/app-release.apk
           AAPT=$(ls $ANDROID_HOME/build-tools/*/aapt | sort -V | tail -n1)
           $AAPT dump badging $APK | grep -E "^application-icon|^application:"
           $AAPT dump badging $APK | grep -q "^application-icon" || { echo "::error::Icon not found"; exit 1; }
