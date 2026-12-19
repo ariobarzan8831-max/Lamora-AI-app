@@ -1334,7 +1334,7 @@ body.simple .upload-status-row{background:none!important;border:none!important;p
       <label class="set-row"><span>پس‌زمینه‌ی تقریباً مشکی، بدون افکت و حباب</span><span class="toggle-switch"><input type="checkbox" id="simpleToggle" checked><span class="toggle-slider"></span></span></label>
     </div>
 
-    <div style="text-align:center;font-size:11px;color:var(--dimmer);margin:2px 0 10px">نسخه ۱۳ · ساخت تصویر با DeepAI + Unsplash</div>
+    <div style="text-align:center;font-size:11px;color:var(--dimmer);margin:2px 0 10px">نسخه ۱۵ · صدا + DeepAI + Unsplash</div>
     <div class="settings-section">
       <div class="settings-section-title">⚡ سرعت و مصرف توکن</div>
       <div class="tok-sub">حداکثر طول هر پاسخ (برای کدهای طولانی و بازی‌ها بلند یا حداکثر را انتخاب کن)</div>
@@ -5290,7 +5290,9 @@ body.simple .upload-status-row{background:none!important;border:none!important;p
   // ---- audio playback + TTS ----
   var voiceErrors=0;
   var ttsCtx=null, ttsSrc=null, ttsCooldownUntil=0, ttsGoodModel=null, ttsLangOk=true;
-  var TTS_MODELS=['gemini-3.1-flash-tts-preview','gemini-2.5-flash-preview-tts','gemini-2.5-pro-preview-tts'];
+  var TTS_MODELS=['gemini-3.1-flash-tts-preview','gemini-2.5-flash-preview-tts','gemini-2.5-pro-preview-tts','gemini-3.8-flash-lite-tts','gemini-3.8-flash-tts'];
+  var lmDeadTts={};
+  window.__lmTtsErr='';
   function ttsVoiceName(){ try{ return localStorage.getItem('lamora_tts_voice')||'Kore'; }catch(e){ return 'Kore'; } }
   function ensureAudio(){
     try{
@@ -5311,31 +5313,72 @@ body.simple .upload-status-row{background:none!important;border:none!important;p
     for(var i=0;i<n;i++){ var v=bin.charCodeAt(2*i)|(bin.charCodeAt(2*i+1)<<8); if(v>=32768)v-=65536; f[i]=v/32768; }
     var buf=ttsCtx.createBuffer(1,n,rate); buf.copyToChannel(f,0); return buf;
   }
+  // مدل‌های جدید (3.8) فایل WAV کامل برمی‌گردونن، مدل‌های قدیمی PCM خام؛ هر دو رو پشتیبانی می‌کنیم
+  function lmAudioToBuffer(b64,mime){
+    return new Promise(function(resolve){
+      try{
+        var isWav=/wav|wave|mpeg|mp3|ogg|opus/i.test(mime||'')||b64.slice(0,5)==='UklGR';
+        if(!isWav){ resolve(pcmToBuffer(b64,mime)); return; }
+        var bin=atob(b64), u8=new Uint8Array(bin.length);
+        for(var i=0;i<bin.length;i++) u8[i]=bin.charCodeAt(i);
+        var ab=u8.buffer, done=false;
+        function ok(b){ if(!done){ done=true; resolve(b); } }
+        function bad(){ if(!done){ done=true; try{ resolve(pcmToBuffer(b64,mime)); }catch(e){ resolve(null); } } }
+        var p=ttsCtx.decodeAudioData(ab,ok,bad);
+        if(p&&p.then) p.then(ok,bad);
+      }catch(e){ resolve(null); }
+    });
+  }
   function fetchTts(text){
     return new Promise(function(resolve){
       if(!ensureAudio()||!geminiTtsOn()){ resolve(null); return; }
-      var prompt="Read the following aloud in natural, warm, fluent Persian (Farsi), like a friendly and clear teacher, at a calm steady pace:\n"+text;
-      var models=ttsGoodModel?[ttsGoodModel].concat(TTS_MODELS.filter(function(m){return m!==ttsGoodModel;})):TTS_MODELS.slice();
-      var gotRateLimit=false;
-      function attempt(mi,withLang){
-        if(mi>=models.length){ ttsCooldownUntil=Date.now()+(gotRateLimit?60000:20000); if(!window.__lmTtsWarned){ window.__lmTtsWarned=1; try{ voiceToast(gotRateLimit?'سهمیه‌ی صدای Gemini پر شده؛ صدای جایگزین استفاده می‌شود.':'صدای Gemini در دسترس نیست؛ صدای جایگزین استفاده می‌شود.'); }catch(e){} } resolve(null); return; }
-        var sc={voiceConfig:{prebuiltVoiceConfig:{voiceName:ttsVoiceName()}}};
-        if(withLang&&ttsLangOk) sc.languageCode='fa-IR';
-        var body={contents:[{role:'user',parts:[{text:prompt}]}],generationConfig:{responseModalities:['AUDIO'],speechConfig:sc}};
-        var ctl=new AbortController(), to=setTimeout(function(){ ctl.abort(); },15000);
-        gemFetch(GBASE+'/v1beta/models/'+models[mi]+':generateContent',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:ctl.signal})
-          .then(function(r){ clearTimeout(to); return r.json().then(function(d){ return {r:r,d:d}; }); })
+      var models=(ttsGoodModel?[ttsGoodModel].concat(TTS_MODELS.filter(function(m){return m!==ttsGoodModel;})):TTS_MODELS.slice()).filter(function(m){ return !lmDeadTts[m]; });
+      if(!models.length){ lmDeadTts={}; models=TTS_MODELS.slice(); }
+      var gotRateLimit=false, lastStatus=0, lastMsg='';
+      function isNew(m){ return /^gemini-3\.8/.test(m); }
+      function attempt(mi,variant){
+        if(mi>=models.length){
+          ttsCooldownUntil=Date.now()+(gotRateLimit?60000:20000);
+          window.__lmTtsErr='Gemini TTS'+(lastStatus?(' ('+lastStatus+')'):'')+(lastMsg?(': '+String(lastMsg).slice(0,110)):'');
+          if(!window.__lmTtsWarned){ window.__lmTtsWarned=1; try{ voiceToast((gotRateLimit?'سهمیه‌ی صدای Gemini پر شده؛ صدای جایگزین استفاده می‌شود.':'صدای Gemini در دسترس نیست؛ صدای جایگزین استفاده می‌شود.')+' ['+window.__lmTtsErr+']'); }catch(e){} }
+          resolve(null); return;
+        }
+        var m=models[mi], part, sc, body;
+        if(isNew(m)){
+          // 3.8: متن فقط خود متنِ خوانده‌شدنیه؛ سبک صدا جداگانه در speechMetadata (زبان خودکار تشخیص داده می‌شه)
+          part={text:text};
+          if(variant!=='nometa') part.speechMetadata={style:'warm, friendly and clear Persian-speaking teacher, calm steady pace'};
+          sc={voiceConfig:{voice:ttsVoiceName()}};
+        }else{
+          part={text:"Read the following aloud in natural, warm, fluent Persian (Farsi), like a friendly and clear teacher, at a calm steady pace:\n"+text};
+          sc={voiceConfig:{prebuiltVoiceConfig:{voiceName:ttsVoiceName()}}};
+          if(variant!=='nolang'&&ttsLangOk) sc.languageCode='fa-IR';
+        }
+        body={contents:[{role:'user',parts:[part]}],generationConfig:{responseModalities:['AUDIO'],speechConfig:sc}};
+        var ctl=new AbortController(), to=setTimeout(function(){ ctl.abort(); },20000);
+        gemFetch(GBASE+'/v1beta/models/'+m+':generateContent',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:ctl.signal})
+          .then(function(r){ clearTimeout(to); return r.json().catch(function(){ return null; }).then(function(d){ return {r:r,d:d}; }); })
           .then(function(x){
             if(x.r.status===429) gotRateLimit=true;
-            if(x.r.status===400&&withLang&&ttsLangOk){ ttsLangOk=false; return attempt(mi,false); }
-            var part=x.r.ok&&x.d&&x.d.candidates&&x.d.candidates[0]&&x.d.candidates[0].content&&x.d.candidates[0].content.parts&&x.d.candidates[0].content.parts.filter(function(p){return p.inlineData||p.inline_data;})[0];
-            var inl=part&&(part.inlineData||part.inline_data);
-            if(inl&&inl.data){ ttsGoodModel=models[mi]; resolve(pcmToBuffer(inl.data,inl.mimeType||inl.mime_type)); return; }
-            attempt(mi+1,withLang);
+            if(x.r.status===404) lmDeadTts[m]=true;   // مدلی که دیگه وجود نداره رو تا آخر نشست رد می‌کنیم
+            if(!x.r.ok){ lastStatus=x.r.status; lastMsg=(x.d&&x.d.error&&x.d.error.message)||''; }
+            if(x.r.status===400){
+              if(isNew(m)&&variant!=='nometa') return attempt(mi,'nometa');
+              if(!isNew(m)&&variant!=='nolang'&&ttsLangOk){ ttsLangOk=false; return attempt(mi,'nolang'); }
+            }
+            var ps=x.r.ok&&x.d&&x.d.candidates&&x.d.candidates[0]&&x.d.candidates[0].content&&x.d.candidates[0].content.parts;
+            var part2=ps&&ps.filter(function(p){return p.inlineData||p.inline_data;})[0];
+            var inl=part2&&(part2.inlineData||part2.inline_data);
+            if(inl&&inl.data){
+              return lmAudioToBuffer(inl.data,inl.mimeType||inl.mime_type).then(function(buf){
+                if(buf){ ttsGoodModel=m; resolve(buf); } else attempt(mi+1,'full');
+              });
+            }
+            attempt(mi+1,'full');
           })
-          .catch(function(){ clearTimeout(to); attempt(mi+1,withLang); });
+          .catch(function(){ clearTimeout(to); lastMsg=lastMsg||'اتصال برقرار نشد'; attempt(mi+1,'full'); });
       }
-      attempt(0,true);
+      attempt(0,'full');
     });
   }
   function bestFaVoice(){
