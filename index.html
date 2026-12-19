@@ -1334,7 +1334,7 @@ body.simple .upload-status-row{background:none!important;border:none!important;p
       <label class="set-row"><span>پس‌زمینه‌ی تقریباً مشکی، بدون افکت و حباب</span><span class="toggle-switch"><input type="checkbox" id="simpleToggle" checked><span class="toggle-slider"></span></span></label>
     </div>
 
-    <div style="text-align:center;font-size:11px;color:var(--dimmer);margin:2px 0 10px">نسخه ۱۵ · صدا + DeepAI + Unsplash</div>
+    <div style="text-align:center;font-size:11px;color:var(--dimmer);margin:2px 0 10px">نسخه ۱۸ · جست‌وجوی وب با LangSearch و Gemini + صدا + DeepAI + Unsplash</div>
     <div class="settings-section">
       <div class="settings-section-title">⚡ سرعت و مصرف توکن</div>
       <div class="tok-sub">حداکثر طول هر پاسخ (برای کدهای طولانی و بازی‌ها بلند یا حداکثر را انتخاب کن)</div>
@@ -4536,15 +4536,81 @@ body.simple .upload-status-row{background:none!important;border:none!important;p
 
   try{ localStorage.removeItem('lamora_fast'); }catch(e){}
   function fetchT(u,o,ms){ var c=new AbortController(); var id=setTimeout(function(){ c.abort(); },ms); o.signal=c.signal; return fetch(u,o).finally(function(){ clearTimeout(id); }); }
-  performSearch=function(q){
-    if(PROXY_URL) return fetchT(TAVILY_API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:q,search_depth:'basic',max_results:4,include_answer:true})},6000).then(function(r){ if(!r.ok) throw new Error('search '+r.status); return r.json(); });
-    var keys=tKeys();
-    function go(i){
-      if(i>=keys.length){ try{ toast('جست‌وجو: کلیدهای جست‌وجو تموم شدن یا کار نمی‌کنن (می‌تونی کلید خودت رو توی تنظیمات بذاری)'); }catch(e){} return Promise.reject(new Error('search failed')); }
-      return fetchT(TAVILY_API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:keys[i],query:q,search_depth:'basic',max_results:4,include_answer:true})},6000)
-        .then(function(r){ if(r.ok) return r.json(); if(r.status===429||r.status===432||r.status===503) return go(i+1); try{ toast('جست‌وجو: خطای '+r.status); }catch(e){} throw new Error('search '+r.status); });
+  /* v18: جست‌وجوی وب — LangSearch اول، جست‌وجوی Gemini پشتیبان (بدون Tavily) */
+  var __geminiSearch=function(q){
+    var models=['gemini-flash-latest','gemini-flash-lite-latest','gemini-3.6-flash'];
+    var variants=[{tc:{thinkingLevel:'low'}},{tc:{thinkingBudget:512}},{tc:null}];
+    var today=''; try{ today=new Date().toLocaleDateString('en-CA'); }catch(e){}
+    var sysT='Today is '+today+'. Use Google Search to find the most up-to-date information, then answer factually and concisely (at most about 200 words). Include concrete numbers, dates and names. Never invent facts; if results are missing or conflicting, say so. Reply in the same language as the question.';
+    var lastStatus=0, soft=null;
+    function once(model,v){
+      var body={
+        contents:[{role:'user',parts:[{text:q}]}],
+        system_instruction:{parts:[{text:sysT}]},
+        tools:[{google_search:{}}],
+        generationConfig:{temperature:0.2,maxOutputTokens:4096}
+      };
+      if(v.tc) body.generationConfig.thinkingConfig=v.tc;
+      var ctrl=new AbortController(), timer=setTimeout(function(){ ctrl.abort(); },28000);
+      try{ var gen=window.__lmGen; if(gen&&gen.ctrl&&gen.ctrl.signal) gen.ctrl.signal.addEventListener('abort',function(){ ctrl.abort(); }); }catch(e){}
+      return gemFetch(API_BASE+model+':generateContent',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:ctrl.signal})
+        .then(function(r){ clearTimeout(timer); lastStatus=r.status; return r.json().then(function(d){ return {ok:r.ok,status:r.status,d:d}; },function(){ return {ok:false,status:r.status,d:null}; }); },function(e){ clearTimeout(timer); lastStatus=0; return {ok:false,status:0,d:null,err:e}; });
     }
-    return go(0);
+    function parse(d){
+      var c=d&&d.candidates&&d.candidates[0], ps=(c&&c.content&&c.content.parts)||[], txt='';
+      ps.forEach(function(p){ if(p.text) txt+=p.text; });
+      txt=txt.trim(); if(!txt) return null;
+      var gm=c.groundingMetadata||{}, ch=gm.groundingChunks||[], sup=gm.groundingSupports||[], res=[], idxMap={};
+      ch.forEach(function(x,i){ var w=x.web; if(w&&w.uri){ idxMap[i]=res.length; res.push({title:w.title||'',url:w.uri,content:''}); } });
+      sup.forEach(function(s){
+        var t=s.segment&&s.segment.text; if(!t) return;
+        (s.groundingChunkIndices||[]).forEach(function(ci){ var k=idxMap[ci]; if(k!==undefined && res[k].content.length<420) res[k].content+=(res[k].content?' ':'')+t; });
+      });
+      return {answer:txt,results:res.slice(0,4),grounded:!!((gm.webSearchQueries&&gm.webSearchQueries.length)||res.length)};
+    }
+    function run(mi,vi){
+      if(mi>=models.length){
+        if(soft) return Promise.resolve(soft);
+        return Promise.reject(new Error('gemini search failed '+lastStatus));
+      }
+      if(vi>=variants.length) return run(mi+1,0);
+      return once(models[mi],variants[vi]).then(function(r){
+        if(r.ok){
+          var out=parse(r.d);
+          if(out&&out.grounded) return out;
+          if(out&&!soft) soft={answer:out.answer,results:out.results};
+          return run(mi,vi+1);
+        }
+        if(r.status===400) return run(mi,vi+1);          // پارامتر تفکر پذیرفته نشد → بدون آن یا با نوع دیگر
+        return run(mi+1,0);                               // 429/5xx/403/شبکه → مدل بعدی
+      });
+    }
+    return run(0,0).catch(function(e){ e.lmStatus=lastStatus; throw e; });
+  };
+  /* LangSearch — اول مستقیم با کلید داخل همین فایل؛ اگر مرورگر (CORS) اجازه نداد، از طریق Worker */
+  var LANGSEARCH_KEY='sk-039ebdcd11ed437cb6a4727ab89248e3';
+  function __langSearch(q){
+    var body=JSON.stringify({query:q,freshness:'noLimit',summary:true,count:5});
+    var H={'Content-Type':'application/json','Authorization':'Bearer '+LANGSEARCH_KEY};
+    function call(url){
+      return fetchT(url,{method:'POST',headers:H,body:body},14000)
+        .then(function(r){ if(!r.ok) throw new Error('langsearch '+r.status); return r.json(); })
+        .then(function(d){
+          var v=(d&&d.data&&d.data.webPages&&d.data.webPages.value)||[];
+          if(!v.length) throw new Error('langsearch empty');
+          return {answer:'',results:v.slice(0,4).map(function(x){ return {title:x.name||'',url:x.url||'',content:String(x.summary||x.snippet||'').replace(/\s+/g,' ').slice(0,420)}; })};
+        });
+    }
+    return call('https://api.langsearch.com/v1/web-search').catch(function(){
+      var base=proxyBase(); if(!base) throw new Error('no proxy');
+      return call(base+'/langsearch');
+    });
+  }
+  performSearch=function(q){
+    return __langSearch(q).catch(function(){ return __geminiSearch(q); }).catch(function(e){
+      try{ toast('جست‌وجوی وب الان کار نمی‌کنه (هم LangSearch هم Gemini جواب ندادن'+(e&&e.lmStatus?' — کد '+e.lmStatus:'')+')'); }catch(_){}
+      throw e;
+    });
   };
   if(PROXY_URL){ var pl=document.createElement('link'); pl.rel='preconnect'; pl.href=PROXY_URL; document.head.appendChild(pl); }
 
