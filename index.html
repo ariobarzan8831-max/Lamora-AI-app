@@ -2,6 +2,7 @@
 <html lang="fa" dir="rtl">
 <head>
 <meta charset="UTF-8">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1">
 <script>
 /* ذخیره‌ی فایل در اپ اندروید + تشخیص گفتار جایگزین برای WebView */
@@ -1294,21 +1295,6 @@ body.simple .upload-status-row{background:none!important;border:none!important;p
     <div class="composer-wrap">
       <div style="width:100%;max-width:760px;">
         <div class="file-preview-bar" id="filePreviewBar"></div>
-        <div class="image-options-bar" id="imageOptionsBar">
-          <span class="opt-label">ابعاد:</span>
-          <div class="opt-chip active" data-size="1024x1024">⬛ مربع</div>
-          <div class="opt-chip" data-size="1280x720">🖥️ افقی</div>
-          <div class="opt-chip" data-size="720x1280">📱 عمودی</div>
-          <span class="opt-label" style="margin-right:8px;">استایل:</span>
-          <div class="opt-chip active" data-style="">🎯 خودکار</div>
-          <div class="opt-chip" data-style="photorealistic, high detail, 8k">📷 واقع‌گرایانه</div>
-          <div class="opt-chip" data-style="anime style, studio ghibli, vibrant">🎌 انیمه</div>
-          <div class="opt-chip" data-style="cyberpunk, neon lights, futuristic">🌆 سایبرپانک</div>
-          <div class="opt-chip" data-style="watercolor painting, soft colors">🖼️ آبرنگ</div>
-          <div class="opt-chip" data-style="3d render, octane, cinematic lighting">🧊 سه‌بعدی</div>
-          <div class="opt-chip" data-style="black and white, monochrome, high contrast">⬛ سیاه‌وسفید</div>
-          <div class="opt-chip" data-style="minimalist, clean, simple">✨ مینیمال</div>
-        </div>
         <div class="tools-bar" id="toolsBar">
           <button class="tb" id="tbDeep" title="تحلیل مرحله‌به‌مرحله و دقیق‌تر">🧠 تفکر عمیق</button>
           <button class="tb" id="tbSearch" title="همیشه در وب جست‌وجو کن">🌐 جست‌وجوی وب</button>
@@ -1323,13 +1309,6 @@ body.simple .upload-status-row{background:none!important;border:none!important;p
             </svg>
           </button>
           <input type="file" id="fileInput" multiple accept=".pdf,.txt,.md,.csv,.json,.html,.js,.css,.py,.xml,.yaml,.yml,.log,image/*" style="display:none;">
-          <button class="image-mode-btn" id="imageModeBtn" title="ساخت تصویر">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-              <rect x="3" y="3" width="18" height="18" rx="2"/>
-              <circle cx="8.5" cy="8.5" r="1.5"/>
-              <path d="M21 15l-5-5L5 21"/>
-            </svg>
-          </button>
           <button class="voice-chat-btn" id="voiceChatBtn" type="button" title="گفت‌وگوی صوتی فارسی" aria-label="شروع گفت‌وگوی صوتی">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0014 0v-2M12 19v3m-4 0h8"/></svg>
           </button>
@@ -1355,6 +1334,7 @@ body.simple .upload-status-row{background:none!important;border:none!important;p
       <label class="set-row"><span>پس‌زمینه‌ی تقریباً مشکی، بدون افکت و حباب</span><span class="toggle-switch"><input type="checkbox" id="simpleToggle" checked><span class="toggle-slider"></span></span></label>
     </div>
 
+    <div style="text-align:center;font-size:11px;color:var(--dimmer);margin:2px 0 10px">نسخه ۱۳ · ساخت تصویر با DeepAI + Unsplash</div>
     <div class="settings-section">
       <div class="settings-section-title">⚡ سرعت و مصرف توکن</div>
       <div class="tok-sub">حداکثر طول هر پاسخ (برای کدهای طولانی و بازی‌ها بلند یا حداکثر را انتخاب کن)</div>
@@ -1578,13 +1558,16 @@ body.simple .upload-status-row{background:none!important;border:none!important;p
       if((g.maxOutputTokens||9999)>=1000){
         var mt=0; try{ mt=parseInt(localStorage.getItem('lamora_max_tokens'),10)||0; }catch(e){}
         if(mt) g.maxOutputTokens=mt;
+        var __sysT=((b.system_instruction||b.systemInstruction||{}).parts||[]).map(function(p){ return p.text||''; }).join('');
+        var __voice=__sysT.indexOf('[حالت گفت‌وگوی صوتی]')>-1;
+        if(__voice) g.maxOutputTokens=Math.min(g.maxOutputTokens||700,700);
         if(!g.thinkingConfig){
           var m=(u.match(/models\/([^:\/?]+)/)||[])[1]||'';
           if(/gemini-3/.test(m)){
             var pro=/pro/.test(m);
-            g.thinkingConfig={thinkingLevel: __speed==='fast'?'low':(__speed==='deep'?'high':(pro?'low':'medium'))};
+            g.thinkingConfig={thinkingLevel: __voice?(pro?'low':'minimal'):__speed==='fast'?'low':(__speed==='deep'?'high':(pro?'low':'medium'))};
           } else if(/gemini-2\.5/.test(m)){
-            g.thinkingConfig={thinkingBudget: __speed==='fast'?512:(__speed==='deep'?8192:2048)};
+            g.thinkingConfig={thinkingBudget: __voice?(/pro/.test(m)?128:0):__speed==='fast'?512:(__speed==='deep'?8192:2048)};
           }
         }
       }
@@ -2973,7 +2956,7 @@ body.simple .upload-status-row{background:none!important;border:none!important;p
       if (btn) btn.classList.remove('active');
       if (bar) bar.classList.remove('show');
 
-      renderImageMessage(englishPrompt, selectedSize, selectedStyle, false);
+      renderImageMessage(englishPrompt, lmAutoSize(userText), '', false);
 
       history.push({ role: 'model', parts: [{ text: '[تصویر ساخته شد] ' + englishPrompt }] });
       accumulatedHistory.push({ role: 'model', parts: [{ text: '[تصویر ساخته شد] ' + englishPrompt }] });
@@ -4586,20 +4569,6 @@ body.simple .upload-status-row{background:none!important;border:none!important;p
     return go(0);
   }
 
-  /* ===== v8: explicit "create image" button ===== */
-  (function(){
-    var bar=document.getElementById('imageOptionsBar'), mb=document.getElementById('imageModeBtn'), basePh=input.placeholder;
-    var go=document.createElement('button'); go.className='tb on'; go.id='imgGo'; go.type='button'; go.textContent='🎨 ساختن تصویر'; go.style.cssText='margin-right:auto';
-    var hint=document.createElement('div'); hint.style.cssText='width:100%;text-align:center;font-size:11.5px;color:var(--dim)'; hint.textContent='اندازه و استایل رو انتخاب کن، توضیح تصویر رو بنویس و «ساختن تصویر» رو بزن';
-    bar.appendChild(go); bar.insertBefore(hint,bar.firstChild);
-    go.addEventListener('click',function(){
-      if(!input.value.trim()){ input.focus(); toast('اول توضیح تصویر رو توی کادر پیام بنویس'); return; }
-      handleSend();
-    });
-    mb.addEventListener('click',function(){ input.placeholder = imageModeActive ? 'توضیح تصویر رو بنویس… (مثلاً: گربه نارنجی روی ماه)' : basePh; });
-    sendBtn.addEventListener('click',function(){ setTimeout(function(){ if(!imageModeActive) input.placeholder=basePh; },50); });
-  })();
-
   /* ===== v9: image watchdog + keyless AI Horde fallback ===== */
   function armWatchdog(img){ clearTimeout(img._wd); img._wd=setTimeout(function(){ if(img.style.display==='none' && typeof img.onerror==='function') img.onerror(); },28000); }
   function hordeImage(prompt){
@@ -4638,6 +4607,279 @@ body.simple .upload-status-row{background:none!important;border:none!important;p
     var _biu=buildImageUrl; buildImageUrl=function(){ return px(_biu.apply(null,arguments)); };
     var _nit=nextImageUrl; nextImageUrl=function(){ return px(_nit.apply(null,arguments)); };
   })();
+
+  /* ===== ساخت تصویر با Gemini + انیمیشن پر شدن (بدون دکمه؛ تشخیص خودکار) ===== */
+  function lmAutoSize(t){
+    t=t||'';
+    if(/(افقی|عریض|لندسکیپ|landscape|16\s*[:x×]\s*9|بنر|سینمایی|پانوراما|panorama|وال‌?پیپر دسکتاپ)/i.test(t)) return '1344x768';
+    if(/(عمودی|پرتره|portrait|9\s*[:x×]\s*16|استوری|story|پوستر|وال‌?پیپر|والپیپر موبایل|موبایل)/i.test(t)) return '768x1344';
+    return '1024x1024';
+  }
+  function lmRatio(size){ return size==='1344x768'?'16:9':(size==='768x1344'?'9:16':'1:1'); }
+  isImageRequest=function(text){
+    if(!text) return false;
+    if(/(چطور|چگونه|چیه|چیست|توضیح|معنی|تحلیل کن|توصیف کن|نحوه|آموزش|چرا)/.test(text)) return false;
+    if(/(بنویس|برنامه|کد\s|اسکریپت|اپلیکیشن|سایت|تابع)/.test(text)) return false;
+    if(/(بکش|بکشی|بکشید|نقاشی کن|رسم کن)\s*[.!؟?]*\s*$/.test(text) && text.length<200 && !/(خط|جدول|نمودار|تابع|شکل هندسی)/.test(text)) return true;
+    var verb=/(بساز|بسازی|بسازید|بکش|بکشی|بکشید|رسم کن|طراحی کن|درست کن|تولید کن|خلق کن|نقاشی کن|بده|میخوام|می‌خوام|می‌خواهم|میخواهم)/;
+    var noun=/(تصویر|عکس|نقاشی|لوگو|پوستر|والپیپر|وال‌پیپر|آیکون|ایلاستریشن|کاریکاتور|پرتره|طرح)/;
+    if(verb.test(text)&&noun.test(text)){
+      if(/(بده|میخوام|می‌خوام|می‌خواهم|میخواهم)/.test(text) && !/(بساز|بکش|طراحی|درست کن|تولید|خلق|نقاشی کن)/.test(text)) return /(عکس|تصویر|نقاشی|لوگو|پوستر)\s+(از|یه|یک)\s/.test(text) && !/(این|همین|بالا|قبلی|فایل|ضمیمه)/.test(text);
+      return true;
+    }
+    if(/^\s*(بکش|نقاشی کن|رسم کن)\b/.test(text)) return true;
+    return /\b(generate|draw|create|make|paint|design)\b.{0,20}\b(an?\s+)?(image|picture|photo|illustration|logo|poster|wallpaper|portrait)\b/i.test(text)||/^\s*(imagine|draw)\b/i.test(text);
+  };
+
+  /* ===== v11: ساخت تصویر فقط با خود Gemini (بدون pollinations؛ همیشه خطای واقعی رو نشون می‌ده) ===== */
+  var LM_CF_URL=''; // ← آدرس Worker جدید ساخت تصویر (بدون / آخر) رو اینجا بذار
+  var lmGemCool=0;
+  var LM_IMG_MODELS=['gemini-3.1-flash-image-preview','gemini-2.5-flash-image','gemini-3-pro-image-preview'];
+  var lmImgModelsCache=null;
+  window.__lmImgErr='';
+  function lmSleep(ms){ return new Promise(function(r){ setTimeout(r,ms); }); }
+  function lmDiscoverImgModels(){
+    if(lmImgModelsCache) return Promise.resolve(lmImgModelsCache);
+    return fetchT(API_BASE.replace(/\/$/,'')+'?pageSize=200',{method:'GET'},8000)
+      .then(function(r){ return r.ok?r.json():null; })
+      .then(function(d){
+        var found=[];
+        ((d&&d.models)||[]).forEach(function(m){
+          var n=(m.name||'').replace(/^models\//,'');
+          var ok=!m.supportedGenerationMethods||m.supportedGenerationMethods.indexOf('generateContent')>-1;
+          if(ok && /image/i.test(n) && !/imagen|embed|vision|tts|live|audio/i.test(n)) found.push(n);
+        });
+        // اول مدل‌های شناخته‌شده (به ترتیب اولویت)، بعد بقیه‌ی مدل‌های تصویری که خود Google برگردونده
+        var list=LM_IMG_MODELS.filter(function(n){ return !found.length || found.indexOf(n)>-1; });
+        found.forEach(function(n){ if(list.indexOf(n)<0) list.push(n); });
+        if(!list.length) list=LM_IMG_MODELS.slice();
+        lmImgModelsCache=list.slice(0,5); return lmImgModelsCache;
+      },function(){ return LM_IMG_MODELS.slice(); })
+      .catch(function(){ return LM_IMG_MODELS.slice(); });
+  }
+  function lmExtractImg(d){
+    var ps=d&&d.candidates&&d.candidates[0]&&d.candidates[0].content&&d.candidates[0].content.parts||[];
+    for(var k=0;k<ps.length;k++){ var x=ps[k].inlineData||ps[k].inline_data; if(x&&x.data) return 'data:'+(x.mimeType||x.mime_type||'image/png')+';base64,'+x.data; }
+    return null;
+  }
+  function lmErrText(status,msg,d){
+    var pf=d&&d.promptFeedback&&d.promptFeedback.blockReason, fr=d&&d.candidates&&d.candidates[0]&&d.candidates[0].finishReason;
+    if(pf||/SAFETY|PROHIBITED|BLOCK/i.test(fr||'')) return 'Gemini این تصویر رو به‌خاطر محدودیت‌های ایمنی نساخت؛ توضیحش رو یکم تغییر بده.';
+    if(status===429||/quota|RESOURCE_EXHAUSTED/i.test(msg||'')) return 'سهمیه‌ی ساخت تصویر Gemini پر شده (برای ساخت تصویر معمولاً کلید با پلن پرداختی لازمه یا باید چند دقیقه صبر کنی).';
+    if(status===400&&/API key|API_KEY/i.test(msg||'')||status===401||status===403) return 'کلید Gemini معتبر نیست یا اجازه‌ی ساخت تصویر نداره.';
+    if(status===404) return 'مدل تصویر پیدا نشد.';
+    if(status>=500||status===503) return 'سرور Gemini الان شلوغه.';
+    return 'خطای Gemini'+(status?(' ('+status+')'):'')+(msg?(': '+String(msg).slice(0,120)):'');
+  }
+  function lmGeminiImage(prompt,size){
+    var ratio=lmRatio(size), text='Generate an image (aspect ratio '+ratio+'): '+prompt;
+    function call(m,mode){
+      var gc={responseModalities:mode==='img'?['IMAGE']:['TEXT','IMAGE']};
+      if(mode!=='plain') gc.imageConfig={aspectRatio:ratio};
+      return fetchT(API_BASE+m+':generateContent',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{role:'user',parts:[{text:text}]}],generationConfig:gc})},70000);
+    }
+    function attempt(m,mode,n){
+      return call(m,mode).then(function(r){
+        return r.json().catch(function(){ return null; }).then(function(d){
+          var du=r.ok?lmExtractImg(d):null;
+          if(du) return {img:du};
+          var msg=(d&&d.error&&d.error.message)||'';
+          window.__lmImgErr=lmErrText(r.status,msg,d); window.__lmImgStatus=r.status;
+          // خطای موقت: چند ثانیه صبر و دوباره
+          if((r.status===429||r.status>=500) && n<2 && !/quota exceeded|limit: 0|RESOURCE_EXHAUSTED.*per day/i.test(msg)) return lmSleep(2500*(n+1)).then(function(){ return attempt(m,mode,n+1); });
+          if(r.status===400 && mode!=='plain') return attempt(m,mode==='both'?'img':'plain',0); // بدون imageConfig / فقط IMAGE
+          return {err:r.status};
+        });
+      },function(e){ window.__lmImgErr='ارتباط با Gemini برقرار نشد (اینترنت یا پراکسی رو چک کن).'; return {err:0}; });
+    }
+    return lmDiscoverImgModels().then(function(models){
+      function go(i){
+        if(i>=models.length) return null;
+        return attempt(models[i],'both',0).then(function(res){ return res.img||go(i+1); });
+      }
+      return go(0);
+    });
+  }
+  function lmLoad(url,ms){
+    return new Promise(function(res){
+      var im=new Image(), t=setTimeout(function(){ im.onload=im.onerror=null; im.src=''; res(null); },ms);
+      im.onload=function(){ clearTimeout(t); res(url); };
+      im.onerror=function(){ clearTimeout(t); res(null); };
+      im.src=url;
+    });
+  }
+  function lmCfImage(prompt,size){
+    if(!LM_CF_URL) return Promise.resolve(null);
+    var d=size.split('x');
+    return fetchT(LM_CF_URL.replace(/\/+$/,''),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:prompt,width:+d[0],height:+d[1]})},120000)
+      .then(function(r){ return r.json().catch(function(){ return null; }).then(function(j){
+        if(j&&j.image) return j.image;
+        window.__lmImgErr='Cloudflare: '+((j&&j.error)||('خطا '+r.status)).toString().slice(0,140); return null; }); })
+      .catch(function(){ window.__lmImgErr='ارتباط با Worker ساخت تصویر برقرار نشد.'; return null; });
+  }
+  /* ===== DeepAI (پشتیبان: فقط وقتی Gemini نتونست بسازه) ===== */
+  var DEEPAI_KEY='ce6e4ddb-0272-4028-9374-3a9ed89522ce';
+  function lmDeepAI(prompt,size){
+    var key=DEEPAI_KEY; try{ key=localStorage.getItem('lamora_deepai')||key; }catch(e){}
+    if(!key) return Promise.resolve(null);
+    function call(withSize){
+      var fd=new FormData(); fd.append('text',prompt);
+      if(withSize){ var d=size.split('x'); fd.append('width',d[0]); fd.append('height',d[1]); }
+      return fetchT('https://api.deepai.org/api/text2img',{method:'POST',headers:{'api-key':key},body:fd},70000)
+        .then(function(r){ return r.json().catch(function(){ return null; }).then(function(d){ return {ok:r.ok,status:r.status,d:d}; }); });
+    }
+    return call(true).then(function(x){ return (x.status===400||x.status===422)?call(false):x; }).then(function(x){
+      var u=x.d&&x.d.output_url;
+      if(!u){
+        window.__lmImgErr=(window.__lmImgErr?window.__lmImgErr+' | ':'')+'DeepAI'+(x.status?(' ('+x.status+')'):'')+(x.d&&(x.d.err||x.d.status)?(': '+String(x.d.err||x.d.status).slice(0,100)):' جواب نداد');
+        return null;
+      }
+      // تبدیل به data-URL تا دانلود و نمایش بدون مشکل CORS کار کنه؛ اگه نشد خود آدرس
+      return fetchT(u,{},40000).then(function(r){ return r.blob(); }).then(function(bl){
+        return new Promise(function(res){ var fr=new FileReader(); fr.onload=function(){ res(fr.result); }; fr.onerror=function(){ res(u); }; fr.readAsDataURL(bl); });
+      }).catch(function(){ return u; });
+    },function(){
+      window.__lmImgErr=(window.__lmImgErr?window.__lmImgErr+' | ':'')+'ارتباط با DeepAI برقرار نشد.'; return null;
+    });
+  }
+  /* ===== Unsplash (پشتیبان: عکس واقعی نزدیک به توضیح، وقتی DeepAI نتونست بسازه) ===== */
+  var UNSPLASH_ACCESS='tlXHf9ZTDM-JbIWx5RolOKDtUH6YKOMYp665qWjOFhw';
+  function lmUnsplash(prompt,size){
+    var key=UNSPLASH_ACCESS; try{ key=localStorage.getItem('lamora_unsplash')||key; }catch(e){}
+    if(!key) return Promise.resolve(null);
+    var words=String(prompt||'').replace(/[^\w\s\-]/g,' ').split(/\s+/).filter(function(w){ return w.length>2; });
+    var ori=size==='1344x768'?'landscape':(size==='768x1344'?'portrait':'squarish');
+    var H={'Authorization':'Client-ID '+key,'Accept-Version':'v1'};
+    function search(q){
+      return fetchT('https://api.unsplash.com/search/photos?per_page=10&orientation='+ori+'&query='+encodeURIComponent(q),{headers:H},15000)
+        .then(function(r){ if(!r.ok){ window.__lmImgErr=(window.__lmImgErr?window.__lmImgErr+' | ':'')+'Unsplash ('+r.status+')'; return null; } return r.json(); })
+        .then(function(d){ var rs=d&&d.results; return rs&&rs.length?rs[Math.floor(Math.random()*Math.min(rs.length,5))]:null; });
+    }
+    return search(words.slice(0,8).join(' ')).then(function(p){ return p||(words.length>3?search(words.slice(0,3).join(' ')):null); }).then(function(p){
+      if(!p) return null;
+      try{ fetch(p.links.download_location,{headers:H}); }catch(e){}   // طبق قوانین Unsplash برای ثبت استفاده
+      var u=p.urls&&(p.urls.regular||p.urls.full);
+      return fetchT(u,{},30000).then(function(r){ return r.blob(); }).then(function(bl){
+        return new Promise(function(res){ var fr=new FileReader(); fr.onload=function(){ res(fr.result); }; fr.onerror=function(){ res(u); }; fr.readAsDataURL(bl); });
+      }).catch(function(){ return u; });
+    },function(){ window.__lmImgErr=(window.__lmImgErr?window.__lmImgErr+' | ':'')+'ارتباط با Unsplash برقرار نشد.'; return null; });
+  }
+  function lmProduce(prompt,size,style,seed){
+    window.__lmImgErr='';
+    return lmDeepAI(prompt,size).then(function(u){ return u||lmDeepAI(prompt,size); }).then(function(u){ return u||lmUnsplash(prompt,size); });
+  }
+
+  (function(){
+    var st=document.createElement('style');
+    st.textContent=
+      '.lm-imgbox{position:relative;width:min(100%,460px);border-radius:16px;overflow:hidden;background:#0c0c11;border:1px solid var(--line);isolation:isolate}'
+     +'.lm-imgbox canvas{position:absolute;inset:0;width:100%;height:100%;filter:blur(14px) saturate(1.35);transform:scale(1.12);transition:opacity .5s}'
+     +'.lm-imgshine{position:absolute;inset:0;background:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.16) 50%,transparent 70%);background-size:220% 100%;animation:lmShine 2.2s linear infinite;mix-blend-mode:overlay;pointer-events:none;transition:opacity .4s}'
+     +'.lm-imgcap{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:8px;padding:10px 14px;background:linear-gradient(0deg,rgba(0,0,0,.55),transparent);color:#fff;font:600 12.5px/1.5 sans-serif;direction:rtl;transition:opacity .3s;z-index:2}'
+     +'.lm-imgcap .pct{margin-inline-start:auto;font-family:var(--font-mono);opacity:.85}'
+     +'.lm-imgdot{width:8px;height:8px;border-radius:50%;background:#fff;animation:lmPulse 1s ease-in-out infinite}'
+     +'.lm-imgbox img.lm-imgfinal{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;filter:blur(26px);transform:scale(1.05);transition:opacity .8s ease,filter .9s ease,transform .9s ease;z-index:1}'
+     +'.lm-imgbox.done img.lm-imgfinal{opacity:1;filter:none;transform:none}'
+     +'.lm-imgbox.done canvas,.lm-imgbox.done .lm-imgshine,.lm-imgbox.done .lm-imgcap{opacity:0;pointer-events:none}'
+     +'.lm-imgbox.settled{aspect-ratio:auto!important;background:none}.lm-imgbox.settled img.lm-imgfinal{position:static;height:auto;display:block;transition:none}'
+     +'.lm-imgbox.settled canvas,.lm-imgbox.settled .lm-imgshine,.lm-imgbox.settled .lm-imgcap{display:none}'
+     +'@keyframes lmShine{0%{background-position:200% 0}100%{background-position:-20% 0}}';
+    document.head.appendChild(st);
+  })();
+
+  function lmFiller(box,prompt){
+    var cv=box.querySelector('canvas'), cx=cv.getContext('2d'), pctEl=box.querySelector('.pct'), txt=box.querySelector('.t');
+    var cols=14, W=cv.width=cols*20, rowsN=0, H=0, cell=20, cells=[], hue=0, i;
+    var rect=box.getBoundingClientRect(), ar=(rect.height||1)/(rect.width||1);
+    H=cv.height=Math.max(cols*20*ar|0,100); rowsN=Math.ceil(H/cell);
+    for(i=0;i<prompt.length;i++) hue=(hue*31+prompt.charCodeAt(i))%360;
+    for(var y=0;y<rowsN;y++) for(var x=0;x<cols;x++) cells.push({x:x,y:y,t:0,j:Math.random()});
+    cells.sort(function(a,b){ return a.j-b.j; });
+    var t0=performance.now(), finishing=0, alive=true, shown=0, phases=['در حال ساخت تصویر…','رنگ‌ها دارن شکل می‌گیرن…','جزئیات اضافه می‌شه…','تقریباً آماده‌ست…'];
+    function prog(now){
+      if(finishing) return Math.min(1,(now-finishing)/500)*(1-p0)+p0;
+      return Math.min(0.93,1-Math.exp(-(now-t0)/9000));
+    }
+    var p0=0;
+    function frame(now){
+      if(!alive) return;
+      var p=prog(now), target=Math.floor(p*cells.length);
+      while(shown<target){ cells[shown].t=now; shown++; }
+      cx.fillStyle='#0c0c11'; cx.fillRect(0,0,W,H);
+      for(var k=0;k<shown;k++){
+        var c=cells[k], a=Math.min(1,(now-c.t)/650), e=1-Math.pow(1-a,3), r=cell*1.15*e;
+        var hh=(hue+c.x*9+c.y*6+(now/60))%360, g=cx.createRadialGradient(c.x*cell+cell/2,c.y*cell+cell/2,0,c.x*cell+cell/2,c.y*cell+cell/2,Math.max(r,1));
+        g.addColorStop(0,'hsla('+hh+',85%,62%,.95)'); g.addColorStop(1,'hsla('+((hh+40)%360)+',80%,45%,0)');
+        cx.fillStyle=g; cx.beginPath(); cx.arc(c.x*cell+cell/2,c.y*cell+cell/2,Math.max(r,1),0,6.283); cx.fill();
+      }
+      var pc=Math.min(finishing?100:99,Math.round(p*100));
+      pctEl.textContent=pc.toLocaleString('fa')+'٪';
+      if(!finishing) txt.textContent=phases[Math.min(3,Math.floor(p*4.2))];
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+    return {
+      finish:function(cb){ p0=prog(performance.now()); finishing=performance.now(); txt.textContent='آماده شد'; setTimeout(function(){ alive=false; cb(); },560); },
+      stop:function(){ alive=false; }
+    };
+  }
+
+  renderImageMessage=function(prompt,size,style,isRegenerate){
+    ensureEmptyGone();
+    var seed=Math.floor(Math.random()*999999999);
+    lastImagePrompt=prompt; lastImageSeed=seed;
+    var dm=size.split('x'), w=+dm[0], h=+dm[1];
+
+    var wrap=document.createElement('div'); wrap.className='msg ai';
+    var avatar=document.createElement('div'); avatar.className='avatar ai'; avatar.id='tmpImg'+Math.random().toString(36).slice(2,8);
+    var bubbleWrap=document.createElement('div'); bubbleWrap.className='bubble-wrap'; bubbleWrap.style.maxWidth='85%';
+    var container=document.createElement('div'); container.className='image-container';
+
+    var box=document.createElement('div'); box.className='lm-imgbox'; box.style.aspectRatio=w+' / '+h;
+    box.innerHTML='<canvas></canvas><div class="lm-imgshine"></div><div class="lm-imgcap"><span class="lm-imgdot"></span><span class="t">در حال ساخت تصویر…</span><span class="pct">۰٪</span></div>';
+    var img=document.createElement('img'); img.className='lm-imgfinal'; img.alt=prompt; box.appendChild(img);
+    container.appendChild(box);
+
+    var actions=document.createElement('div'); actions.className='image-actions'; actions.style.display='none';
+    actions.innerHTML='<button class="image-action-btn" data-act="download">⬇️ دانلود</button><button class="image-action-btn" data-act="regen">🔄 ساخت مجدد</button>';
+    container.appendChild(actions);
+    var label=document.createElement('div'); label.className='image-prompt-label'; label.textContent='🎨 '+prompt; container.appendChild(label);
+
+    bubbleWrap.appendChild(container); wrap.appendChild(avatar); wrap.appendChild(bubbleWrap); chatInner.appendChild(wrap);
+    mountGem(avatar.id); scrollDown();
+
+    var fill=lmFiller(box,prompt), finalUrl=null;
+    function fail(){
+      fill.stop();
+      box.style.display='none';
+      var err=document.createElement('div'); err.className='image-error';
+      err.innerHTML='❌ ساخت تصویر ناموفق بود.'+(window.__lmImgErr?'<div style="font-size:12px;opacity:.8;margin-top:6px;line-height:1.7">'+window.__lmImgErr+'</div>':'')+'<br><button class="image-action-btn" style="margin-top:10px;">🔄 تلاش دوباره</button>';
+      err.querySelector('button').onclick=function(){ wrap.remove(); renderImageMessage(prompt,size,style,true); scrollDown(); };
+      container.insertBefore(err,actions);
+    }
+    lmProduce(prompt,size,style,seed).then(function(url){
+      if(!url){ fail(); return; }
+      finalUrl=url;
+      img.onload=function(){
+        fill.finish(function(){
+          box.classList.add('done'); actions.style.display='';
+          setTimeout(function(){ box.classList.add('settled'); scrollDown(); },950);
+          scrollDown();
+        });
+      };
+      img.onerror=fail;
+      img.src=url;
+    },fail);
+
+    actions.querySelector('[data-act="download"]').addEventListener('click',function(){
+      if(!finalUrl) return;
+      var name='lamora-image-'+Date.now()+'.'+(/^data:image\/png/.test(finalUrl)?'png':'jpg');
+      var get=/^data:/.test(finalUrl)?fetch(finalUrl).then(function(r){ return r.blob(); }):fetch(finalUrl).then(function(r){ return r.blob(); });
+      get.then(function(b){ if(window.lmSaveFile) window.lmSaveFile(b,name); }).catch(function(){ window.open(finalUrl,'_blank'); });
+    });
+    actions.querySelector('[data-act="regen"]').addEventListener('click',function(){ renderImageMessage(prompt,size,style,true); scrollDown(); });
+    return wrap;
+  };
 
 
   // گفت‌وگوی صوتی فارسی با Web Speech API مرورگر
@@ -4702,6 +4944,7 @@ body.simple .upload-status-row{background:none!important;border:none!important;p
       if(voiceMode && spoken && !sendBtn.disabled){
         input.value=spoken;
         setVoiceVisual('thinking','در حال فکر کردن...');
+        try{ lmVoiceThinking(); }catch(e){}
         handleSend();
       } else if(voiceMode && !voiceSpeaking){
         setVoiceVisual('listening','منتظرم صحبت کنی...');
@@ -4928,7 +5171,8 @@ body.simple .upload-status-row{background:none!important;border:none!important;p
       +"\n\n[همه‌ی زبان‌ها] در هر زبانی مثل متخصص همان زبان بنویس: ساختار و قراردادهای رایج، مدیریت خطا و امنیت. پروژه‌ی بزرگ را به فایل‌های مشخص تقسیم کن و هر فایل را کامل بنویس.\n[سایت انیمیشنی] برای سایت، یک فایل HTML کامل بده با طراحی متمایز متناسب با موضوع، انیمیشن ورود و اسکرول، افکت سه‌بعدی یا canvas در جای مناسب، واکنش‌گرا برای موبایل و احترام به prefers-reduced-motion. در صورت نیاز از GSAP یا Three.js با لینک cdnjs و نسخه‌ی مشخص استفاده کن.";
     var _bsi5=buildSystemInstruction;
     var LIVE_RULES="\n\n[اجرای زنده‌ی کد — مهم] برنامه هر بلوک کدی را که بنویسی خودش همان‌جا زیر پیام اجرا می‌کند و خروجی واقعی را به کاربر نشان می‌دهد (پایتون، جاوااسکریپت و HTML). پس: برای برنامه‌ی متنی یا محاسباتی از ```python یا ```javascript استفاده کن و برای صفحه و اپ تصویری یک فایل کامل ```html بده. کد باید کامل و مستقل باشد و بدون ورودی تعاملی (input، prompt، readline) اجرا شود؛ داده‌ی نمونه را خودت داخل کد بگذار و نتیجه را با print یا console.log چاپ کن. به فایل و شبکه وابسته نباش. در پایتون کتابخانه‌ی استاندارد و numpy، pandas، scipy، sympy و matplotlib بدون نصب کار می‌کنند. نتیجه‌ی اجرا را خودت نمی‌بینی، پس هرگز خروجی را از خودت نساز و نگو «خروجی این است»؛ فقط بگو برنامه آن را نشان می‌دهد. در هر پاسخ بلوک اجرایی لازم را بنویس و اگر زبان دیگری (مثل C++ یا Java) خواسته شد، کد کامل بده و صریح بگو اجرای زنده‌اش در برنامه ممکن نیست.\n[بازی و برنامه‌ی تصویری — الزامی] مرورگر نمی‌تواند pygame، tkinter، turtle یا برنامه‌ی دسکتاپ را اجرا کند. پس هر وقت کاربر بازی، انیمیشن، شبیه‌سازی یا برنامه‌ی گرافیکی خواست (حتی اگر گفت «با پایتون»)، آن را به صورت **یک فایل کامل ```html** با Canvas و JavaScript بساز تا همان‌جا زنده اجرا شود، و در یک جمله بگو چرا HTML. استاندارد بازی: حلقه‌ی requestAnimationFrame با delta time (سرعت مستقل از نرخ فریم)، canvas واکنش‌گرا که با devicePixelRatio واضح رسم شود، کنترل کیبورد (جهت‌ها و WASD و فاصله) و لمسی (دکمه‌های روی صفحه یا کشیدن انگشت) هر دو، صفحه‌ی شروع، توقف (P)، پایان بازی با امتیاز و بهترین امتیاز (در متغیر، نه localStorage)، سختی تدریجی، ذره‌ها و لرزش صفحه و انیمیشن نرم، صدای ساده با WebAudio (بدون فایل بیرونی)، طراحی بصری با پالت مشخص و گرادیان و درخشش، و جلوگیری از اسکرول صفحه با کلیدهای جهت (preventDefault). همه‌چیز در یک فایل، بدون کتابخانه و تصویر بیرونی، با شیء‌ها و تابع‌های تمیز (state، update، render، input جدا). کد را کامل بنویس و وسط کار نبُر. پایتون را برای منطق، الگوریتم، تحلیل داده و برنامه‌های متنی نگه دار.\n[کیفیت حرفه‌ای] کد را مثل برنامه‌نویس ارشد بنویس: ساختار تمیز با تابع‌های کوچک و نام‌های گویا، مدیریت خطا و ورودی نامعتبر، توجه به پیچیدگی زمانی، حالت‌های مرزی، کامنت کوتاه فقط جاهایی که لازم است، و در پایان چند آزمون یا مثال کوتاه (assert یا چاپ نتیجه) تا اجرای زنده درستی کار را نشان بدهد.";
-    buildSystemInstruction=function(a,b){ return _bsi5(a,b)+PLOT_RULES+CRAFT_RULES+LIVE_RULES; };
+    var PRO_RULES="\n\n[استاندارد حرفه‌ای کدنویسی] هر کدی که می‌نویسی باید در حد تحویل به مشتری باشد، نه نمونه‌ی آموزشی: ۱) معماری: مسئولیت‌ها را جدا کن (داده، منطق، نمایش)، تابع‌های کوچک و تک‌منظوره، نام‌های گویا، بدون کد تکراری و بدون عدد جادویی (ثابت‌ها را نام‌گذاری کن). ۲) پایداری: ورودی را اعتبارسنجی کن، خطاها را درست مدیریت کن، حالت‌های مرزی و خالی را پوشش بده، هیچ‌وقت TODO یا بخش نیمه‌کاره یا placeholder نگذار. ۳) امنیت: از eval و innerHTML با ورودی کاربر استفاده نکن، متن‌ها را escape کن، چیزی را سخت‌کد نکن. ۴) کارایی: پیچیدگی مناسب، جلوگیری از بازرسم و محاسبه‌ی بیهوده، پاک‌سازی تایمر و شنونده‌ها. ۵) پایتون: type hint، docstring کوتاه، dataclass یا کلاس مناسب، if __name__==\"__main__\". جاوااسکریپت: const/let، ماژولار، async/await. ۶) رابط وب: طراحی مدرن و تمیز با متغیرهای CSS، فاصله‌گذاری منظم، تایپوگرافی خوب، حالت hover و focus، انیمیشن نرم، واکنش‌گرا برای موبایل، حالت تاریک، دسترس‌پذیری (aria، کنتراست). ۷) در ابتدای کد یک کامنت دو خطی درباره‌ی کار برنامه بنویس و در انتها چند تست یا مثال اجرایی کوتاه (assert یا چاپ نتیجه). ۸) بعد از بلوک کد حداکثر سه جمله توضیح بده: چه ساختی، چطور اجرا می‌شود، و چه چیزی را می‌شود گسترش داد.";
+    buildSystemInstruction=function(a,b){ return _bsi5(a,b)+PLOT_RULES+CRAFT_RULES+LIVE_RULES+PRO_RULES; };
     var _ps=performSearch;
     performSearch=function(q,k){
       if(k) return _ps(q,k);
@@ -5013,6 +5257,7 @@ body.simple .upload-status-row{background:none!important;border:none!important;p
         input.value=spoken; input.dispatchEvent(new Event('input',{bubbles:true}));
         setTranscript(spoken); setCaption(''); addVoiceLog('user',spoken);
         setVoiceVisual('thinking','در حال فکر کردن...');
+        try{ lmVoiceThinking(); }catch(e){}
         handleSend();
       }else restart();
     }
@@ -5045,7 +5290,7 @@ body.simple .upload-status-row{background:none!important;border:none!important;p
   // ---- audio playback + TTS ----
   var voiceErrors=0;
   var ttsCtx=null, ttsSrc=null, ttsCooldownUntil=0, ttsGoodModel=null, ttsLangOk=true;
-  var TTS_MODELS=['gemini-3.1-flash-tts-preview','gemini-2.5-flash-preview-tts'];
+  var TTS_MODELS=['gemini-3.1-flash-tts-preview','gemini-2.5-flash-preview-tts','gemini-2.5-pro-preview-tts'];
   function ttsVoiceName(){ try{ return localStorage.getItem('lamora_tts_voice')||'Kore'; }catch(e){ return 'Kore'; } }
   function ensureAudio(){
     try{
@@ -5055,6 +5300,7 @@ body.simple .upload-status-row{background:none!important;border:none!important;p
     return ttsCtx;
   }
   function stopAudio(){
+    try{ if(typeof lmAudioEl!=='undefined' && lmAudioEl){ lmAudioEl.onended=lmAudioEl.onerror=null; lmAudioEl.pause(); lmAudioEl=null; } }catch(e){}
     if(ttsSrc){ try{ ttsSrc.onended=null; ttsSrc.stop(); }catch(e){} ttsSrc=null; }
     if(window.speechSynthesis) try{ window.speechSynthesis.cancel(); }catch(e){}
   }
@@ -5072,7 +5318,7 @@ body.simple .upload-status-row{background:none!important;border:none!important;p
       var models=ttsGoodModel?[ttsGoodModel].concat(TTS_MODELS.filter(function(m){return m!==ttsGoodModel;})):TTS_MODELS.slice();
       var gotRateLimit=false;
       function attempt(mi,withLang){
-        if(mi>=models.length){ ttsCooldownUntil=Date.now()+(gotRateLimit?60000:20000); resolve(null); return; }
+        if(mi>=models.length){ ttsCooldownUntil=Date.now()+(gotRateLimit?60000:20000); if(!window.__lmTtsWarned){ window.__lmTtsWarned=1; try{ voiceToast(gotRateLimit?'سهمیه‌ی صدای Gemini پر شده؛ صدای جایگزین استفاده می‌شود.':'صدای Gemini در دسترس نیست؛ صدای جایگزین استفاده می‌شود.'); }catch(e){} } resolve(null); return; }
         var sc={voiceConfig:{prebuiltVoiceConfig:{voiceName:ttsVoiceName()}}};
         if(withLang&&ttsLangOk) sc.languageCode='fa-IR';
         var body={contents:[{role:'user',parts:[{text:prompt}]}],generationConfig:{responseModalities:['AUDIO'],speechConfig:sc}};
@@ -5167,6 +5413,89 @@ body.simple .upload-status-row{background:none!important;border:none!important;p
     }
     step(0);
   };
+
+
+  /* ===== v10: صدای مطمئن‌تر + جمله‌ی پرکننده هنگام فکر کردن ===== */
+  var lmAudioEl=null;
+  function lmSplit(text,max){
+    var sents=(String(text).match(/[^.!؟?،,;؛\n]+[.!؟?،,;؛\n]*/g)||[String(text)]).map(function(x){ return x.trim(); }).filter(Boolean), out=[], cur='';
+    sents.forEach(function(x){
+      while(x.length>max){ var cut=x.lastIndexOf(' ',max); if(cut<max*0.4) cut=max; if(cur){ out.push(cur); cur=''; } out.push(x.slice(0,cut)); x=x.slice(cut).trim(); }
+      if(cur&&(cur+' '+x).length>max){ out.push(cur); cur=x; } else cur=cur?cur+' '+x:x;
+    });
+    if(cur) out.push(cur);
+    return out;
+  }
+  function lmGoogleTts(text,token,cb){
+    var parts=lmSplit(text,170), i=0;
+    (function next(){
+      if(token!==voiceQueueToken) return;
+      if(i>=parts.length){ cb(true); return; }
+      var piece=parts[i++], first=(i===1);
+      var a=new Audio('https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=fa&q='+encodeURIComponent(piece));
+      lmAudioEl=a; var done=false, g=null;
+      function fin(ok){ if(done) return; done=true; clearTimeout(g); if(!ok&&first){ cb(false); } else next(); }
+      g=setTimeout(function(){ try{ a.pause(); }catch(e){} fin(false); },9000+piece.length*120);
+      a.onended=function(){ fin(true); }; a.onerror=function(){ fin(false); };
+      var pr=a.play(); if(pr&&pr.catch) pr.catch(function(){ fin(false); });
+    })();
+  }
+  var _lmSb=speakBrowser;
+  speakBrowser=function(text,cb){
+    var token=voiceQueueToken;
+    if(bestFaVoice()) return _lmSb(text,cb);
+    lmGoogleTts(text,token,function(ok){
+      if(ok) { cb(); return; }
+      if(!window.speechSynthesis) voiceToast('صدا پخش نشد؛ اینترنت را بررسی کن.');
+      _lmSb(text,cb);
+    });
+  };
+
+  var LM_FILLERS=['ممم، یه لحظه…','خب، بذار ببینم…','باشه، دارم فکر می‌کنم…'];
+  var lmFill={timer:null,t2:null,src:null,el:null,bufs:[],warm:false};
+  function lmFillerWarm(){
+    if(lmFill.warm||!geminiTtsOn()) return; lmFill.warm=true;
+    [0,1].forEach(function(i){ fetchTts(LM_FILLERS[i]).then(function(b){ if(b) lmFill.bufs[i]=b; }); });
+  }
+  function lmFillerStop(){
+    clearTimeout(lmFill.timer); clearTimeout(lmFill.t2); lmFill.timer=lmFill.t2=null;
+    if(lmFill.src){ try{ lmFill.src.onended=null; lmFill.src.stop(); }catch(e){} lmFill.src=null; }
+    if(lmFill.el){ try{ lmFill.el.onended=lmFill.el.onerror=null; lmFill.el.pause(); }catch(e){} lmFill.el=null; }
+  }
+  function lmFillerPlay(n){
+    if(!voiceMode||voiceSpeaking) return;
+    var idx=Math.floor(Math.random()*2), phrase=n===0?LM_FILLERS[idx]:'هنوز دارم روش کار می‌کنم، چند لحظه‌ی دیگه…';
+    setCaption(phrase);
+    var buf=n===0?lmFill.bufs[idx]:null;
+    if(buf&&ttsCtx&&ttsCtx.state==='running'){
+      var src=ttsCtx.createBufferSource(); src.buffer=buf; src.connect(ttsCtx.destination); lmFill.src=src;
+      src.onended=function(){ if(lmFill.src===src) lmFill.src=null; };
+      try{ src.start(); }catch(e){} return;
+    }
+    if(bestFaVoice()&&window.speechSynthesis){
+      try{ var u=new SpeechSynthesisUtterance(phrase); u.lang='fa-IR'; u.rate=1.02; u.voice=bestFaVoice(); window.speechSynthesis.speak(u); }catch(e){}
+      return;
+    }
+    try{
+      var a=new Audio('https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=fa&q='+encodeURIComponent(phrase));
+      lmFill.el=a; a.onended=a.onerror=function(){ if(lmFill.el===a) lmFill.el=null; };
+      var pr=a.play(); if(pr&&pr.catch) pr.catch(function(){});
+    }catch(e){}
+  }
+  window.lmVoiceThinking=function(){
+    lmFillerStop();
+    lmFill.timer=setTimeout(function(){ lmFillerPlay(0); },1100);
+    lmFill.t2=setTimeout(function(){ lmFillerPlay(1); },8500);
+  };
+  var _lmSvr=speakVoiceReply;
+  speakVoiceReply=function(t){
+    lmFillerStop();
+    try{ if(window.speechSynthesis) window.speechSynthesis.cancel(); }catch(e){}
+    return _lmSvr(t);
+  };
+  var _lmCve=closeVoiceExperience;
+  closeVoiceExperience=function(){ lmFillerStop(); if(lmAudioEl){ try{ lmAudioEl.onended=lmAudioEl.onerror=null; lmAudioEl.pause(); }catch(e){} lmAudioEl=null; } _lmCve(); };
+  if(voiceBtn) voiceBtn.addEventListener('click',function(){ setTimeout(function(){ if(voiceMode) lmFillerWarm(); },500); });
 
   // orb tap: send now while listening, interrupt while speaking
   (function(){
