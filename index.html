@@ -3,6 +3,181 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1">
+<script>
+/* ذخیره‌ی فایل در اپ اندروید + تشخیص گفتار جایگزین برای WebView */
+(function(){
+  var cap=window.Capacitor;
+  var native=!!(cap&&cap.isNativePlatform&&cap.isNativePlatform());
+  var android=!!(cap&&cap.getPlatform&&cap.getPlatform()==='android');
+
+  function note(m){
+    try{
+      var d=document.createElement('div'); d.textContent=m;
+      d.style.cssText='position:fixed;left:50%;bottom:90px;transform:translateX(-50%);max-width:86vw;background:#222;color:#fff;padding:10px 16px;border-radius:12px;font:600 13px/1.6 sans-serif;z-index:99999;box-shadow:0 6px 24px rgba(0,0,0,.4);text-align:center';
+      (document.body||document.documentElement).appendChild(d); setTimeout(function(){ d.remove(); },3200);
+    }catch(e){}
+  }
+  window.lmNote=note;
+
+  /* ===== ذخیره‌ی فایل ===== */
+  function blobB64(blob){
+    return new Promise(function(res,rej){ var r=new FileReader(); r.onload=function(){ res(String(r.result).split(',')[1]||''); }; r.onerror=function(){ rej(r.error); }; r.readAsDataURL(blob); });
+  }
+  function clean(n){ return String(n||'file.txt').replace(/[\\\/:*?"<>|\s]+/g,'_').slice(0,80); }
+  function saveNative(blob,name){
+    name=clean(name);
+    return blobB64(blob).then(function(b64){
+      var FS=cap.registerPlugin('Filesystem'), SH=cap.registerPlugin('Share');
+      return FS.writeFile({path:'lamora/'+name,data:b64,directory:'CACHE',recursive:true}).then(function(r){
+        return SH.share({title:name,url:r.uri,dialogTitle:'ذخیره یا ارسال فایل'});
+      });
+    });
+  }
+  function saveWeb(blob,name){
+    var url=URL.createObjectURL(blob), a=document.createElement('a');
+    a.href=url; a.download=clean(name); a.style.display='none'; document.body.appendChild(a); origClick.call(a);
+    setTimeout(function(){ a.remove(); URL.revokeObjectURL(url); },4000);
+  }
+  var origClick=HTMLAnchorElement.prototype.click;
+  window.lmSaveFile=function(data,name,mime){
+    var blob=(data instanceof Blob)?data:new Blob([data],{type:mime||'text/plain;charset=utf-8'});
+    if(native){
+      return saveNative(blob,name).then(function(){ note('فایل آماده شد؛ «ذخیره» یا برنامه‌ی دلخواهت را انتخاب کن'); },function(e){
+        var m=String(e&&e.message||e||''); if(/cancel/i.test(m)) return;
+        note('ذخیره‌ی فایل ناموفق بود'); throw e;
+      });
+    }
+    saveWeb(blob,name); return Promise.resolve();
+  };
+  function fromHref(href){
+    return new Promise(function(res,rej){
+      var x=new XMLHttpRequest(); x.open('GET',href); x.responseType='blob';
+      x.onload=function(){ res(x.response); }; x.onerror=function(){ rej(new Error('read')); }; x.send();
+    });
+  }
+  function handle(a){
+    var name=a.getAttribute('download')||'file';
+    fromHref(a.href).then(function(b){ return window.lmSaveFile(b,name); }).catch(function(){});
+  }
+  function isBlobLink(a){ return a&&a.hasAttribute&&a.hasAttribute('download')&&/^(blob:|data:)/.test(a.href||''); }
+  if(native){
+    HTMLAnchorElement.prototype.click=function(){ if(isBlobLink(this)){ handle(this); return; } return origClick.apply(this,arguments); };
+    document.addEventListener('click',function(e){
+      var a=e.target&&e.target.closest&&e.target.closest('a[download]');
+      if(isBlobLink(a)){ e.preventDefault(); e.stopPropagation(); handle(a); }
+    },true);
+  }
+
+  /* ===== تشخیص گفتار: در WebView اندروید وجود ندارد، پس با ضبط صدا + Gemini ساخته می‌شود ===== */
+  var hasNative=!!(window.SpeechRecognition||window.webkitSpeechRecognition);
+  if(hasNative && !android) return;
+  if(!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)) return;
+
+  var STT_MODELS=['gemini-flash-latest','gemini-flash-lite-latest'];
+  function wavBlob(chunks,sr){
+    var n=0,i,o=0; chunks.forEach(function(c){ n+=c.length; });
+    var data=new Float32Array(n); chunks.forEach(function(c){ data.set(c,o); o+=c.length; });
+    var ratio=sr/16000, len=Math.floor(n/ratio), pcm=new Int16Array(len);
+    for(i=0;i<len;i++){
+      var s0=Math.floor(i*ratio), s1=Math.max(s0+1,Math.floor((i+1)*ratio)), sum=0;
+      for(var k=s0;k<s1&&k<n;k++) sum+=data[k];
+      var v=Math.max(-1,Math.min(1,sum/(s1-s0)));
+      pcm[i]=v<0?v*0x8000:v*0x7FFF;
+    }
+    var buf=new ArrayBuffer(44), dv=new DataView(buf);
+    function w(off,str){ for(var j=0;j<str.length;j++) dv.setUint8(off+j,str.charCodeAt(j)); }
+    w(0,'RIFF'); dv.setUint32(4,36+len*2,true); w(8,'WAVE'); w(12,'fmt '); dv.setUint32(16,16,true); dv.setUint16(20,1,true);
+    dv.setUint16(22,1,true); dv.setUint32(24,16000,true); dv.setUint32(28,32000,true); dv.setUint16(32,2,true); dv.setUint16(34,16,true);
+    w(36,'data'); dv.setUint32(40,len*2,true);
+    return new Blob([buf,pcm.buffer],{type:'audio/wav'});
+  }
+  function transcribe(blob,idx){
+    idx=idx||0;
+    if(idx>=STT_MODELS.length) return Promise.reject(new Error('stt'));
+    return blobB64(blob).then(function(b64){
+      var body={
+        system_instruction:{parts:[{text:'You are a speech-to-text engine. Output only the transcript of the audio, nothing else.'}]},
+        contents:[{role:'user',parts:[
+          {text:'متن گفتار فارسی این فایل صوتی را دقیق و کلمه‌به‌کلمه بنویس. فقط خود متن را بده، بدون توضیح، بدون گیومه. اگر گفتار قابل فهمی نبود فقط یک نقطه بنویس.'},
+          {inline_data:{mime_type:'audio/wav',data:b64}}]}],
+        generationConfig:{temperature:0,maxOutputTokens:900,thinkingConfig:{thinkingLevel:'minimal'}}
+      };
+      return fetch('https://generativelanguage.googleapis.com/v1beta/models/'+STT_MODELS[idx]+':generateContent',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    }).then(function(r){
+      if(!r.ok) return transcribe(blob,idx+1);
+      return r.json().then(function(d){
+        var c=d.candidates&&d.candidates[0], ps=(c&&c.content&&c.content.parts)||[];
+        var t=ps.map(function(p){ return p.text||''; }).join('').replace(/```[\s\S]*?```/g,'').replace(/^["«»\s]+|["«»\s]+$/g,'').trim();
+        if(!t||/^[.…\s]+$/.test(t)) return '';
+        return t;
+      });
+    },function(){ return transcribe(blob,idx+1); });
+  }
+
+  function SR(){ this.lang='fa-IR'; this.continuous=true; this.interimResults=true; this.maxAlternatives=1; this.onresult=null; this.onerror=null; this.onend=null; this.onstart=null; this._s=null; }
+  SR.prototype.start=function(){
+    var self=this; if(self._s) throw new Error('already started');
+    var st=self._s={dead:false,results:[],stream:null,ctx:null,proc:null,ended:false};
+    function fire(name,ev){ try{ if(typeof self['on'+name]==='function') self['on'+name](ev||{}); }catch(e){} }
+    function finish(err){
+      if(st.ended) return; st.ended=true; st.dead=true;
+      try{ st.proc&&st.proc.disconnect(); }catch(e){}
+      try{ st.stream&&st.stream.getTracks().forEach(function(t){ t.stop(); }); }catch(e){}
+      try{ st.ctx&&st.ctx.close(); }catch(e){}
+      if(self._s===st) self._s=null;
+      if(err) fire('error',{error:err});
+      fire('end');
+    }
+    st.finish=finish;
+    navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}}).then(function(stream){
+      if(st.dead){ stream.getTracks().forEach(function(t){ t.stop(); }); return; }
+      st.stream=stream;
+      var AC=window.AudioContext||window.webkitAudioContext, ctx=st.ctx=new AC();
+      if(ctx.resume) ctx.resume();
+      var src=ctx.createMediaStreamSource(stream), proc=st.proc=ctx.createScriptProcessor(2048,1,1);
+      var sr=ctx.sampleRate, bufMs=2048/sr*1000;
+      var pre=[], seg=null, calib=[], thr=0.02, lastVoice=0, voiced=0, hot=0, startedAt=Date.now(), segStart=0, pending=0;
+      fire('start');
+      proc.onaudioprocess=function(e){
+        if(st.dead) return;
+        var inp=e.inputBuffer.getChannelData(0), copy=new Float32Array(inp.length); copy.set(inp);
+        var sum=0; for(var i=0;i<copy.length;i++) sum+=copy[i]*copy[i];
+        var rms=Math.sqrt(sum/copy.length), now=Date.now();
+        if(calib.length<10){ calib.push(rms); if(calib.length===10){ var f=calib.reduce(function(a,b){return a+b;},0)/10; thr=Math.max(0.018,f*2.8); } pre.push(copy); if(pre.length>8) pre.shift(); return; }
+        if(!seg){
+          pre.push(copy); if(pre.length>8) pre.shift();
+          if(rms>thr){ hot++; } else hot=0;
+          if(hot>=2){ seg=pre.slice(); pre=[]; segStart=now; lastVoice=now; voiced=hot*bufMs; }
+          else if(!pending && now-startedAt>12000 && !st.results.length){ finish(); }
+          return;
+        }
+        seg.push(copy);
+        if(rms>thr){ lastVoice=now; voiced+=bufMs; }
+        if(now-lastVoice>950 || now-segStart>25000){
+          var chunks=seg; seg=null; hot=0; startedAt=now;
+          if(voiced>320){
+            pending++;
+            transcribe(wavBlob(chunks,sr)).then(function(t){
+              pending--; if(st.dead||!t) return;
+              var res=[{transcript:t,confidence:0.9}]; res.isFinal=true;
+              st.results.push(res);
+              fire('result',{resultIndex:st.results.length-1,results:st.results});
+            },function(){ pending--; if(!st.dead) fire('error',{error:'network'}); });
+          }
+        }
+      };
+      src.connect(proc); proc.connect(ctx.destination);
+    },function(err){
+      var n=err&&err.name||'';
+      finish(/NotFound|Devices/i.test(n)?'audio-capture':'not-allowed');
+    });
+  };
+  SR.prototype.stop=function(){ if(this._s) this._s.finish(); };
+  SR.prototype.abort=function(){ if(this._s) this._s.finish(); };
+  window.SpeechRecognition=SR; window.webkitSpeechRecognition=SR;
+})();
+</script>
+
 <title>Lamora — دستیار هوشمند</title>
 <link rel="icon" type="image/png" href="icon.png">
 <link rel="apple-touch-icon" href="icon.png">
@@ -262,6 +437,11 @@
   .mood-grid{ display:grid; grid-template-columns:1fr 1fr; gap:8px; }
   .mood-card{ border:1px solid var(--line); border-radius:11px; padding:10px 8px; text-align:center; cursor:pointer; transition:.2s; font-size:12.5px; font-weight:600; color:var(--dim); background:var(--bg-soft); position:relative; }
   .mood-card.active{ border-color:var(--ink); color:var(--ink); background:var(--surface-2); box-shadow:0 0 0 1px var(--ink); }
+  .tok-grid{ display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:12px; }
+  .tok-card{ border:1px solid var(--line); border-radius:11px; padding:10px 8px; text-align:center; cursor:pointer; transition:.2s; font-size:12.5px; font-weight:600; color:var(--dim); background:var(--bg-soft); line-height:1.6; }
+  .tok-card small{ display:block; font-weight:500; font-size:10.5px; opacity:.75 }
+  .tok-card.active{ border-color:var(--ink); color:var(--ink); background:var(--surface-2); box-shadow:0 0 0 1px var(--ink); }
+  .tok-sub{ font-size:11.5px; color:var(--dim); margin:2px 2px 8px; text-align:right }
   .mood-card.locked{ opacity:0.6; border-color:var(--dimmer); }
   .mood-card.locked.active{ border-color:#f0b830; color:#f0b830; box-shadow:0 0 0 1px #f0b830; }
   .mood-card .premium-badge{ font-size:9px; background:linear-gradient(135deg,#f0b830,#e09d20); color:#000; padding:1px 8px; border-radius:20px; font-weight:800; letter-spacing:.04em; display:inline-block; margin-top:3px; }
@@ -1176,6 +1356,17 @@ body.simple .upload-status-row{background:none!important;border:none!important;p
     </div>
 
     <div class="settings-section">
+      <div class="settings-section-title">⚡ سرعت و مصرف توکن</div>
+      <div class="tok-sub">حداکثر طول هر پاسخ (برای کدهای طولانی و بازی‌ها بلند یا حداکثر را انتخاب کن)</div>
+      <div class="tok-grid" id="tokLen">
+        <div class="tok-card" data-v="4096">سبک<small>۴٬۰۹۶ توکن</small></div>
+        <div class="tok-card" data-v="8192">متوسط<small>۸٬۱۹۲ توکن</small></div>
+        <div class="tok-card active" data-v="16384">بلند<small>۱۶٬۳۸۴ توکن</small></div>
+        <div class="tok-card" data-v="32768">حداکثر<small>۳۲٬۷۶۸ توکن</small></div>
+      </div>
+    </div>
+
+    <div class="settings-section">
       <div class="settings-section-title">حالت رفتاری</div>
       <div class="mood-grid" id="moodGrid">
         <div class="mood-card" data-mood="دلداری">🫂 دلداری</div>
@@ -1380,10 +1571,47 @@ body.simple .upload-status-row{background:none!important;border:none!important;p
     var si=b.system_instruction||b.systemInstruction;
     if(!si){ si=b.system_instruction={parts:[]}; }
     si.parts=(si.parts||[]).concat([{text:ID_RULE}]);
+    // تنظیمات کاربر: طول پاسخ و عمق تفکر
+    var __speed='fast';
+    (function(){
+      var g=b.generationConfig=b.generationConfig||{};
+      if((g.maxOutputTokens||9999)>=1000){
+        var mt=0; try{ mt=parseInt(localStorage.getItem('lamora_max_tokens'),10)||0; }catch(e){}
+        if(mt) g.maxOutputTokens=mt;
+        if(!g.thinkingConfig){
+          var m=(u.match(/models\/([^:\/?]+)/)||[])[1]||'';
+          if(/gemini-3/.test(m)){
+            var pro=/pro/.test(m);
+            g.thinkingConfig={thinkingLevel: __speed==='fast'?'low':(__speed==='deep'?'high':(pro?'low':'medium'))};
+          } else if(/gemini-2\.5/.test(m)){
+            g.thinkingConfig={thinkingBudget: __speed==='fast'?512:(__speed==='deep'?8192:2048)};
+          }
+        }
+      }
+    })();
     var o2={}; for(var k in o) o2[k]=o[k]; o2.body=JSON.stringify(b);
     return _modelFetch(u,o2).then(function(r){
+      // اگر مدل پارامتر تفکر را نپذیرفت، بدون آن دوباره بفرست
+      if(r.status===400 && b.generationConfig && b.generationConfig.thinkingConfig){
+        return r.clone().text().then(function(t){
+          if(!/think/i.test(t)) return r;
+          delete b.generationConfig.thinkingConfig; o2.body=JSON.stringify(b);
+          return _modelFetch(u,o2);
+        });
+      }
+      return r;
+    }).then(function(r){
       if(!r.ok) return r;
       return r.clone().json().then(function(d){
+        var c0=(d.candidates||[])[0], p0=c0&&c0.content&&c0.content.parts;
+        if(!(p0&&p0.some(function(x){ return x.text&&x.text.trim(); })) && (b.generationConfig||{}).maxOutputTokens>=1000){
+          var bb=JSON.parse(o2.body), gm=(u.match(/models\/([^:\/?]+)/)||[])[1]||'';
+          bb.generationConfig=bb.generationConfig||{};
+          if(/gemini-3/.test(gm)) bb.generationConfig.thinkingConfig={thinkingLevel:/pro/.test(gm)?'low':'minimal'};
+          else if(/gemini-2\.5/.test(gm)) bb.generationConfig.thinkingConfig={thinkingBudget:/pro/.test(gm)?128:0};
+          var o4={}; for(var k4 in o2) o4[k4]=o2[k4]; o4.body=JSON.stringify(bb);
+          return _modelFetch(u,o4).then(function(r4){ return r4.ok?r4:r; },function(){ return r; });
+        }
         var cand=(d.candidates||[])[0], parts=cand&&cand.content&&cand.content.parts;
         if(!parts) return r;
         var text=parts.map(function(p){ return p.text||''; }).join('');
@@ -1402,7 +1630,7 @@ body.simple .upload-status-row{background:none!important;border:none!important;p
         }
         // جواب بلندی که نصفه ماند خودکار ادامه داده می‌شود
         function more(n){
-          if(small||cand.finishReason!=='MAX_TOKENS'||n>=5) return Promise.resolve();
+          if(small||cand.finishReason!=='MAX_TOKENS'||n>=3) return Promise.resolve();
           var bc=JSON.parse(o2.body);
           bc.contents=bc.contents.concat([{role:'model',parts:[{text:text}]},{role:'user',parts:[{text:'دقیقاً از همان نویسه‌ای که قطع شد ادامه بده. چیزی را تکرار نکن، مقدمه ننویس و بلوک کد تازه باز نکن.'}]}]);
           var oc={}; for(var k in o2) oc[k]=o2[k]; oc.body=JSON.stringify(bc);
@@ -1416,7 +1644,7 @@ body.simple .upload-status-row{background:none!important;border:none!important;p
         return more(0).then(function(){
         // تفکر عمیق و حالت درسی: یک دور بازبینی
         var sys=si.parts.map(function(p){ return p.text||''; }).join('');
-        var review=!small && cand.finishReason!=='MAX_TOKENS' && /\[حالت (تفکر عمیق|درسی)/.test(sys) && sys.indexOf('[حالت گفت‌وگوی صوتی]')<0;
+        var review=!small && __speed!=='fast' && cand.finishReason!=='MAX_TOKENS' && /\[حالت (تفکر عمیق|درسی)/.test(sys) && sys.indexOf('[حالت گفت‌وگوی صوتی]')<0;
         if(!review || !text) return done(text);
         var b2=JSON.parse(o2.body);
         b2.contents=b2.contents.concat([{role:'model',parts:[{text:text}]},{role:'user',parts:[{text:'پاسخ بالا را مثل یک مصحح سخت‌گیر بازبینی کن: محاسبه‌ها، واقعیت‌ها، منطق و کد را دوباره بررسی کن و جاافتاده‌ها را اضافه کن. فقط نسخه‌ی نهایی و کامل پاسخ را بنویس، بدون اشاره به بازبینی.'}]}]);
@@ -5759,6 +5987,24 @@ body.simple .bubble.typing::before{content:"✻"!important;width:auto!important;
   function scan(){
     var fresh=Date.now()-lastTyping<5000;
     document.querySelectorAll('.md-code-block').forEach(function(block){
+      if(!block.dataset.lmDl){
+        var le=block.querySelector('.md-code-lang'), ce=block.querySelector('.md-code-copy[data-code]'), hd=block.querySelector('.md-code-header');
+        if(le&&ce&&hd){
+          block.dataset.lmDl='1';
+          var lg=le.textContent.trim().toLowerCase();
+          if(lg!=='html' && !/^\s*<(!doctype html|html)/i.test(decodeURIComponent(ce.getAttribute('data-code')||''))){
+            var EXT={python:'py',py:'py',javascript:'js',js:'js',typescript:'ts',ts:'ts',css:'css',json:'json',java:'java',c:'c',cpp:'cpp','c++':'cpp',csharp:'cs',cs:'cs',go:'go',rust:'rs',php:'php',ruby:'rb',swift:'swift',kotlin:'kt',sql:'sql',bash:'sh',sh:'sh',shell:'sh',yaml:'yml',yml:'yml',xml:'xml',markdown:'md',md:'md',dart:'dart',lua:'lua',r:'r',jsx:'jsx',tsx:'tsx',svg:'svg'};
+            var ext=EXT[lg]||'txt', dl=document.createElement('button');
+            dl.type='button'; dl.className='lm-run-btn'; dl.textContent='⬇ دانلود';
+            dl.onclick=function(ev){
+              ev.stopPropagation();
+              var c=decodeURIComponent(ce.getAttribute('data-code')||'');
+              if(window.lmSaveFile) window.lmSaveFile(c,'lamora-code-'+Date.now()+'.'+ext,'text/plain;charset=utf-8');
+            };
+            hd.insertBefore(dl,ce);
+          }
+        }
+      }
       if(block.dataset.lmRun) return;
       var langEl=block.querySelector('.md-code-lang'), copy=block.querySelector('.md-code-copy[data-code]');
       if(!langEl||!copy) return;
@@ -5788,5 +6034,23 @@ body.simple .bubble.typing::before{content:"✻"!important;width:auto!important;
 })();
 </script>
 
+<script>
+(function(){
+  function get(k,d){ try{ return localStorage.getItem(k)||d; }catch(e){ return d; } }
+  function set(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
+  function bind(id,key,def){
+    var box=document.getElementById(id); if(!box) return;
+    var cur=get(key,def);
+    box.querySelectorAll('.tok-card').forEach(function(c){
+      c.classList.toggle('active',c.getAttribute('data-v')===cur);
+      c.addEventListener('click',function(){
+        box.querySelectorAll('.tok-card').forEach(function(x){ x.classList.remove('active'); });
+        c.classList.add('active'); set(key,c.getAttribute('data-v'));
+      });
+    });
+  }
+  bind('tokLen','lamora_max_tokens','16384');
+})();
+</script>
 </body>
 </html>
