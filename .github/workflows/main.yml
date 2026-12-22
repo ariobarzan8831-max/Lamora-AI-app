@@ -1,0 +1,108 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Prepare web files
+        run: |
+          mkdir -p www
+          SRC=$(find . -maxdepth 1 -iname 'index.html' | head -n 1)
+          if [ -z "$SRC" ]; then
+            echo "index.html not found in repo root"; exit 1
+          fi
+          cp "$SRC" www/index.html
+          ICON=$(find . -maxdepth 1 -iname 'icon.png' | head -n 1)
+          if [ -n "$ICON" ]; then cp "$ICON" www/icon.png; fi
+          if [ -f native-speech.js ]; then cp native-speech.js www/native-speech.js; fi
+
+      - name: Install Capacitor
+        run: |
+          npm init -y
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/filesystem@6 @capacitor/share@6
+
+      - name: Create Android project
+        run: |
+          cat > capacitor.config.json <<'JSON'
+          {
+            "appId": "com.lamora.app",
+            "appName": "Lamora",
+            "webDir": "www",
+            "server": { "androidScheme": "https" },
+            "android": { "allowMixedContent": true }
+          }
+          JSON
+          npx cap add android
+          npx cap sync android
+
+      - name: Set app icon
+        run: |
+          if [ -f www/icon.png ]; then
+            sudo apt-get update -y && sudo apt-get install -y imagemagick
+            RES=android/app/src/main/res
+            rm -rf $RES/mipmap-anydpi-v26
+            for d in "mdpi 48" "hdpi 72" "xhdpi 96" "xxhdpi 144" "xxxhdpi 192"; do
+              set -- $d
+              mkdir -p $RES/mipmap-$1
+              for n in ic_launcher ic_launcher_round ic_launcher_foreground; do
+                convert www/icon.png -resize "$2x$2!" $RES/mipmap-$1/$n.png
+              done
+            done
+          fi
+
+      - name: Add permissions
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i 's|<uses-permission android:name="android.permission.INTERNET" />|&\n    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />|' $M
+          grep -q RECORD_AUDIO $M
+          # ذخیره‌ی فایل در اندروید ۱۰ و پایین‌تر
+          sed -i 's|<uses-permission android:name="android.permission.INTERNET" />|&\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />\n    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />|' $M
+          sed -i 's|<application|<application android:requestLegacyExternalStorage="true"|' $M
+          grep -q WRITE_EXTERNAL_STORAGE $M
+
+      # کلید امضا ثابت می‌ماند تا نسخه‌ی جدید روی قبلی نصب شود
+      - name: Keep signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: lamora-debug-keystore-v1
+
+      - name: Create signing key if missing
+        run: |
+          mkdir -p ~/.android
+          if [ ! -f ~/.android/debug.keystore ]; then
+            keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android \
+              -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Build debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v6
+        with:
+          name: Lamora-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
