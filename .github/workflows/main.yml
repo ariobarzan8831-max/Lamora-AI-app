@@ -85,6 +85,157 @@ jobs:
             done
           fi
 
+      - name: Add home screen widgets
+        run: |
+          python3 - <<'PY'
+          import os, shutil
+          A='android/app/src/main'; R=A+'/res'; J=A+'/java/com/lamora/app'
+          def put(p,s):
+              os.makedirs(os.path.dirname(p),exist_ok=True); open(p,'w',encoding='utf-8').write(s)
+          NS='xmlns:android="http://schemas.android.com/apk/res/android"'
+          def shape(n,c1,c2=None,r=28,oval=False):
+              fill=f'<gradient android:angle="315" android:startColor="{c1}" android:endColor="{c2}"/>' if c2 else f'<solid android:color="{c1}"/>'
+              kind='oval' if oval else 'rectangle'
+              put(f'{R}/drawable/{n}.xml',f'<shape {NS} android:shape="{kind}">{fill}<corners android:radius="{r}dp"/></shape>')
+          shape('lm_dark','#F21E1E22'); shape('lm_pill','#FF343438'); shape('lm_btn','#FF343438',r=20)
+          shape('lm_purple','#FF7C3AED','#FF2E1065'); shape('lm_glass','#99201438','#99100A20')
+          shape('lm_light','#F5F7F5FF'); shape('lm_lbtn','#FFE9E2FF',r=20); shape('lm_orb','#FF6D28D9','#FF1E1033',oval=True)
+          def icon(n,d,c='#FFFFFF'):
+              put(f'{R}/drawable/{n}.xml',f'<vector {NS} android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="{c}" android:pathData="{d}"/></vector>')
+          P={'chat':'M4,4h16v12H8l-4,4z','voice':'M4,10h2v4H4zM8,6h2v12H8zM12,3h2v18h-2zM16,8h2v8h-2z',
+             'attach':'M3,5h18v14H3zM5,17h14l-4.5,-6 -3.5,4.5 -2.5,-3z','new':'M11,5h2v6h6v2h-6v6h-2v-6H5v-2h6z'}
+          for k,d in P.items():
+              icon('ic_'+k,d); icon('ic_'+k+'_p',d,'#FF5B21B6')
+          os.makedirs(R+'/drawable-nodpi',exist_ok=True)
+          if os.path.exists('www/icon.png'): shutil.copy('www/icon.png',R+'/drawable-nodpi/lm_logo.png')
+          else: icon('lm_logo',P['chat'])
+          # حلقه‌ی چرخان (انیمیشن)
+          put(R+'/drawable/lm_spin.xml',f'<animated-rotate {NS} android:pivotX="50%" android:pivotY="50%" android:drawable="@drawable/lm_ring"/>')
+          put(R+'/drawable/lm_ring.xml',f'<shape {NS} android:shape="ring" android:innerRadiusRatio="2.25" android:thicknessRatio="24" android:useLevel="false"><gradient android:type="sweep" android:startColor="#00A78BFA" android:endColor="#FFE879F9"/></shape>')
+          for n,a,b in (('lm_in','100%','0'),('lm_out','0','-100%')):
+              x,y=('0','1') if n=='lm_in' else ('1','0')
+              put(f'{R}/anim/{n}.xml',f'<set {NS} android:duration="600"><translate android:fromYDelta="{a}" android:toYDelta="{b}"/><alpha android:fromAlpha="{x}" android:toAlpha="{y}"/></set>')
+
+          M='match_parent'; W='wrap_content'
+          def v(tag,w=M,h=W,x='',kids=None):
+              s=f'<{tag} android:layout_width="{w}" android:layout_height="{h}" {x}'
+              return s+'/>' if kids is None else s+'>'+''.join(kids)+f'</{tag}>'
+          def text(t,c='#FFC9C9CF',s=15,x='',w=W,h=W):
+              return v('TextView',w,h,f'android:text="{t}" android:textColor="{c}" android:textSize="{s}sp" android:maxLines="1" {x}')
+          def img(src,size,x=''):
+              return v('ImageView',size,size,f'android:src="@drawable/{src}" {x}')
+          def pill(bg='lm_pill',c='#FFC9C9CF',h='48dp'):
+              return v('LinearLayout',M,h,f'android:id="@+id/b_chat" android:background="@drawable/{bg}" android:gravity="center_vertical" android:paddingStart="14dp" android:paddingEnd="14dp"',
+                  [img('lm_logo','26dp'),text('پیام به لامورا…',c,x='android:layout_marginStart="10dp"')])
+          def buttons(bg='lm_btn',suf=''):
+              out=[]
+              for k in ('voice','attach','new','chat'):
+                  out.append(v('FrameLayout','0dp',M,f'android:id="@+id/{"b_"+k if k!="chat" else "b_type"}" android:layout_weight="1" android:layout_margin="4dp" android:background="@drawable/{bg}"',
+                      [img(f'ic_{k}{suf}','24dp','android:layout_gravity="center"')]))
+              return v('LinearLayout',M,'0dp','android:layout_weight="1" android:layout_marginTop="8dp"',out)
+          def root(bg,kids,x=''):
+              return v('LinearLayout',M,M,f'{NS} android:orientation="vertical" android:padding="12dp" android:gravity="center" android:background="@drawable/{bg}" {x}',kids)
+
+          L={}
+          L['bar']=root('lm_dark',[pill()])
+          L['panel']=root('lm_dark',[pill(),buttons()])
+          L['light']=root('lm_light',[pill('lm_lbtn','#FF3B1D70'),buttons('lm_lbtn','_p')])
+          L['orb']=v('FrameLayout',M,M,f'{NS} android:id="@+id/b_voice"',[
+              img('lm_orb','112dp','android:layout_gravity="center"'),
+              v('ProgressBar','128dp','128dp','android:layout_gravity="center" android:indeterminate="true" android:indeterminateDrawable="@drawable/lm_spin"'),
+              img('lm_logo','64dp','android:layout_gravity="center"')])
+          tips=['امروز چه کمکی کنم؟','یک کد برام بنویس','یک متن را ترجمه کن','یک ایده‌ی تازه بده','برام نقاشی متحرک بکش']
+          flip=v('ViewFlipper',M,'48dp','android:autoStart="true" android:flipInterval="3000" android:inAnimation="@anim/lm_in" android:outAnimation="@anim/lm_out"',
+              [text('✨ '+t,'#FFFFFFFF',17,'android:gravity="center"',M,M) for t in tips])
+          L['live']=root('lm_purple',[v('LinearLayout',M,W,'android:id="@+id/b_chat" android:orientation="vertical"',[flip]),buttons('lm_glass')])
+          L['clock']=root('lm_glass',[
+              v('TextClock',W,W,'android:format12Hour="HH:mm" android:format24Hour="HH:mm" android:textSize="40sp" android:textColor="#FFFFFFFF"'),
+              v('TextClock',W,W,'android:format12Hour="EEEE d MMMM" android:format24Hour="EEEE d MMMM" android:textColor="#FFD8CCFF"'),
+              pill()])
+          # نام، عنوان، عرض، ارتفاع، خانه‌ها
+          info={'bar':('Bar','لامورا - نوار ساده',250,40,4,1),'panel':('Panel','لامورا - پنل تیره',250,110,4,2),
+           'light':('Light','لامورا - پنل روشن',250,110,4,2),'orb':('Orb','لامورا - گوی متحرک',110,110,2,2),
+           'live':('Live','لامورا - پیشنهادهای متحرک',250,110,4,2),'clock':('Clock','لامورا - ساعت',250,160,4,3)}
+          receivers=''
+          for k,(cls,title,w,h,cw,ch) in info.items():
+              put(f'{R}/layout/lm_w_{k}.xml',L[k])
+              put(f'{R}/xml/lm_info_{k}.xml',f'<appwidget-provider {NS} android:minWidth="{w}dp" android:minHeight="{h}dp" android:targetCellWidth="{cw}" android:targetCellHeight="{ch}" android:resizeMode="horizontal|vertical" android:updatePeriodMillis="0" android:widgetCategory="home_screen" android:initialLayout="@layout/lm_w_{k}" android:previewLayout="@layout/lm_w_{k}"/>')
+              put(f'{J}/Widget{cls}.java',f'package com.lamora.app;\npublic class Widget{cls} extends LmWidget {{ int layout() {{ return R.layout.lm_w_{k}; }} }}\n')
+              receivers+=f'<receiver android:name=".Widget{cls}" android:label="{title}" android:exported="true"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/lm_info_{k}"/></receiver>\n'
+          mf=A+'/AndroidManifest.xml'; s=open(mf).read()
+          assert '</application>' in s
+          open(mf,'w').write(s.replace('</application>',receivers+'</application>'))
+
+          put(J+'/LmWidget.java','''package com.lamora.app;
+          import android.app.PendingIntent;
+          import android.appwidget.AppWidgetManager;
+          import android.appwidget.AppWidgetProvider;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.widget.RemoteViews;
+
+          public abstract class LmWidget extends AppWidgetProvider {
+            abstract int layout();
+            @Override
+            public void onUpdate(Context c, AppWidgetManager m, int[] ids) {
+              int[] views = {R.id.b_chat, R.id.b_type, R.id.b_voice, R.id.b_attach, R.id.b_new};
+              String[] acts = {"chat", "chat", "voice", "attach", "new"};
+              for (int id : ids) {
+                RemoteViews rv = new RemoteViews(c.getPackageName(), layout());
+                for (int i = 0; i < views.length; i++) {
+                  Intent in = new Intent(c, MainActivity.class).setAction("lamora." + acts[i])
+                      .putExtra("lm", acts[i]).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                  rv.setOnClickPendingIntent(views[i], PendingIntent.getActivity(c, i, in,
+                      PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+                }
+                m.updateAppWidget(id, rv);
+              }
+            }
+          }
+          ''')
+          # دکمه‌ی ویجت -> همان دکمه داخل برنامه
+          js=("(function(a){var q={chat:'input',voice:'voiceChatBtn',attach:'fileUploadBtn','new':'topNewChat'};"
+              "var e=document.getElementById(q[a]);if(!e||document.readyState!=='complete')return 0;"
+              "if(a==='chat')e.focus();else e.click();return 1})")
+          put(J+'/MainActivity.java','''package com.lamora.app;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.os.Bundle;
+          import android.view.inputmethod.InputMethodManager;
+          import android.webkit.WebView;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+            @Override
+            public void onCreate(Bundle b) {
+              super.onCreate(b);
+              if (b == null) widget(getIntent());
+            }
+            @Override
+            protected void onNewIntent(Intent i) {
+              super.onNewIntent(i);
+              widget(i);
+            }
+            private void widget(Intent i) {
+              String a = i == null ? null : i.getStringExtra("lm");
+              if (a == null || !a.matches("chat|voice|attach|new")) return;
+              i.removeExtra("lm");
+              run(a, 0);
+            }
+            private void run(final String a, final int n) {
+              final WebView w = getBridge().getWebView();
+              w.postDelayed(() -> w.evaluateJavascript("JSCODE('" + a + "')", r -> {
+                if (!"1".equals(r)) { if (n < 40) run(a, n + 1); return; }
+                if (a.equals("chat")) {
+                  w.requestFocus();
+                  ((InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE)).showSoftInput(w, 0);
+                }
+              }), n == 0 ? 600 : 300);
+            }
+          }
+          '''.replace('JSCODE',js))
+          PY
+
       - name: Add permissions
         run: |
           M=android/app/src/main/AndroidManifest.xml
@@ -139,3 +290,4 @@ jobs:
           name: Lamora-APK
           path: Lamora.apk
           if-no-files-found: error
+          
