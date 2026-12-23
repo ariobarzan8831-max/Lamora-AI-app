@@ -8,9 +8,18 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      KEY_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+      KEY_B64: ${{ secrets.KEYSTORE_BASE64 }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+
+      - name: Check password secret
+        run: |
+          if [ ${#KEY_PASS} -lt 6 ]; then
+            echo "::error::Add secret KEYSTORE_PASSWORD (at least 6 characters)"; exit 1
+          fi
 
       - name: Setup Node
         uses: actions/setup-node@v5
@@ -54,6 +63,13 @@ jobs:
           npx cap add android
           npx cap sync android
 
+      - name: Set version
+        run: |
+          G=android/app/build.gradle
+          sed -i "s/versionCode 1$/versionCode ${{ github.run_number }}/" $G
+          sed -i "s/versionName \"1.0\"/versionName \"1.0.${{ github.run_number }}\"/" $G
+          grep -q "versionCode ${{ github.run_number }}" $G
+
       - name: Set app icon
         run: |
           if [ -f www/icon.png ]; then
@@ -79,30 +95,47 @@ jobs:
           sed -i 's|<application|<application android:requestLegacyExternalStorage="true"|' $M
           grep -q WRITE_EXTERNAL_STORAGE $M
 
-      # کلید امضا ثابت می‌ماند تا نسخه‌ی جدید روی قبلی نصب شود
-      - name: Keep signing key
-        uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: lamora-debug-keystore-v1
-
-      - name: Create signing key if missing
+      # کلید امضا: از Secret خوانده می‌شود؛ بار اول ساخته می‌شود
+      - name: Prepare signing key
         run: |
-          mkdir -p ~/.android
-          if [ ! -f ~/.android/debug.keystore ]; then
-            keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android \
-              -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          if [ -n "$KEY_B64" ]; then
+            echo "$KEY_B64" | base64 -d > "$RUNNER_TEMP/lamora.p12"
+          else
+            keytool -genkeypair -storetype PKCS12 -keystore "$RUNNER_TEMP/lamora.p12" \
+              -storepass:env KEY_PASS -keypass:env KEY_PASS -alias lamora \
+              -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Lamora"
+            mkdir -p keyout
+            base64 -w0 "$RUNNER_TEMP/lamora.p12" > keyout/KEYSTORE_BASE64.txt
+            echo "::warning::New key created. Save Lamora-KEY into secret KEYSTORE_BASE64 now"
           fi
+          keytool -list -keystore "$RUNNER_TEMP/lamora.p12" -storepass:env KEY_PASS -alias lamora
 
-      - name: Build debug APK
+      - name: Upload new key (first run only)
+        if: env.KEY_B64 == ''
+        uses: actions/upload-artifact@v6
+        with:
+          name: Lamora-KEY
+          path: keyout/KEYSTORE_BASE64.txt
+          retention-days: 1
+
+      - name: Build release APK
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Sign APK
+        run: |
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n 1)
+          OUT=android/app/build/outputs/apk/release
+          $BT/zipalign -f 4 $OUT/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
+          $BT/apksigner sign --ks "$RUNNER_TEMP/lamora.p12" --ks-key-alias lamora \
+            --ks-pass env:KEY_PASS --key-pass env:KEY_PASS --out Lamora.apk "$RUNNER_TEMP/aligned.apk"
+          $BT/apksigner verify Lamora.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v6
         with:
           name: Lamora-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: Lamora.apk
           if-no-files-found: error
