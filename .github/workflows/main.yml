@@ -71,24 +71,23 @@ jobs:
 
       - name: Create Android project
         run: |
-          cat > capacitor.config.json <<'JSON'
-          {
-            "appId": "com.ariobarzan.lamora",   # ← تغییر ۱
-            "appName": "Lamora",
-            "webDir": "www",
-            "server": {
-              "androidScheme": "https"
-            },
-            "android": {
-              "allowMixedContent": true
-            }
-          }
-          JSON
+          node -e "
+          const fs = require('fs');
+          const config = {
+            appId: 'com.ariobarzan.lamora',
+            appName: 'Lamora',
+            webDir: 'www',
+            server: { androidScheme: 'https' },
+            android: { allowMixedContent: true }
+          };
+          fs.writeFileSync('capacitor.config.json', JSON.stringify(config, null, 2));
+          "
+
+          node -e "JSON.parse(require('fs').readFileSync('capacitor.config.json','utf8')); console.log('capacitor.config.json OK')"
 
           npx cap add android
           npx cap sync android
 
-      # نسخه برنامه
       - name: Set version
         run: |
           G=android/app/build.gradle
@@ -103,7 +102,6 @@ jobs:
           echo "Version: 1.0"
           echo "Version Code: 20"
 
-      # حداقل SDK
       - name: Set Minimum SDK
         run: |
           V=android/variables.gradle
@@ -119,7 +117,6 @@ jobs:
 
           echo "Minimum SDK: 24"
 
-      # معماری CPU - همه معماری‌ها
       - name: Configure Universal APK
         run: |
           echo "Building Universal APK for all supported CPU architectures"
@@ -129,7 +126,6 @@ jobs:
             exit 1
           fi
 
-      # آیکون برنامه
       - name: Set app icon
         run: |
           if [ -f www/icon.png ]; then
@@ -154,7 +150,6 @@ jobs:
             done
           fi
 
-      # ویجت‌های صفحه اصلی
       - name: Add home screen widgets
         run: |
           python3 - <<'PY'
@@ -162,7 +157,7 @@ jobs:
 
           A='android/app/src/main'
           R=A+'/res'
-          J=A+'/java/com/ariobarzan/lamora'   # ← تغییر ۲
+          J=A+'/java/com/ariobarzan/lamora'
 
           def put(p,s):
               os.makedirs(os.path.dirname(p),exist_ok=True)
@@ -347,7 +342,7 @@ jobs:
 
               put(
                   f'{J}/Widget{cls}.java',
-                  f'package com.ariobarzan.lamora;\npublic class Widget{cls} extends LmWidget {{ int layout() {{ return R.layout.lm_w_{k}; }} }}\n'   # ← تغییر ۳ (الف)
+                  f'package com.ariobarzan.lamora;\npublic class Widget{cls} extends LmWidget {{ int layout() {{ return R.layout.lm_w_{k}; }} }}\n'
               )
 
               receivers+=f'<receiver android:name=".Widget{cls}" android:label="{title}" android:exported="true"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/lm_info_{k}"/></receiver>\n'
@@ -363,7 +358,7 @@ jobs:
 
           put(
               J+'/LmWidget.java',
-              '''package com.ariobarzan.lamora;   # ← تغییر ۳ (ب)
+              '''package com.ariobarzan.lamora;
           import android.app.PendingIntent;
           import android.appwidget.AppWidgetManager;
           import android.appwidget.AppWidgetProvider;
@@ -426,7 +421,7 @@ jobs:
 
           put(
               J+'/MainActivity.java',
-              '''package com.ariobarzan.lamora;   # ← تغییر ۳ (ج)
+              '''package com.ariobarzan.lamora;
 
           import android.content.Context;
           import android.content.Intent;
@@ -486,7 +481,6 @@ jobs:
 
           PY
 
-      # مجوزهای اندروید
       - name: Add permissions
         run: |
           M=android/app/src/main/AndroidManifest.xml
@@ -501,7 +495,6 @@ jobs:
 
           grep -q WRITE_EXTERNAL_STORAGE "$M"
 
-      # کلید امضای برنامه
       - name: Prepare signing key
         run: |
           if [ -n "$KEY_B64" ]; then
@@ -534,7 +527,6 @@ jobs:
             -storepass:env KEY_PASS \
             -alias lamora
 
-      # دریافت کلید در اولین اجرا
       - name: Upload new key (first run only)
         if: env.KEY_B64 == ''
         uses: actions/upload-artifact@v6
@@ -543,7 +535,6 @@ jobs:
           path: keyout/KEYSTORE_BASE64.txt
           retention-days: 1
 
-      # ساخت APK
       - name: Build release APK
         working-directory: android
         run: |
@@ -551,7 +542,6 @@ jobs:
 
           ./gradlew assembleRelease --no-daemon
 
-      # امضای APK
       - name: Sign APK
         run: |
           BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n 1)
@@ -572,7 +562,6 @@ jobs:
 
           $BT/apksigner verify Lamora.apk
 
-      # بررسی مشخصات APK
       - name: Verify APK
         run: |
           BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n 1)
@@ -581,7 +570,6 @@ jobs:
 
           echo "APK verification completed"
 
-      # آپلود خروجی
       - name: Upload APK
         uses: actions/upload-artifact@v6
         with:
