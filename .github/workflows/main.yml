@@ -73,7 +73,7 @@ jobs:
         run: |
           cat > capacitor.config.json <<'JSON'
           {
-            "appId": "com.lamora.app",
+            "appId": "com.ariobarzan.lamora",   # ← تغییر ۱
             "appName": "Lamora",
             "webDir": "www",
             "server": {
@@ -162,7 +162,7 @@ jobs:
 
           A='android/app/src/main'
           R=A+'/res'
-          J=A+'/java/com/lamora/app'
+          J=A+'/java/com/ariobarzan/lamora'   # ← تغییر ۲
 
           def put(p,s):
               os.makedirs(os.path.dirname(p),exist_ok=True)
@@ -347,7 +347,7 @@ jobs:
 
               put(
                   f'{J}/Widget{cls}.java',
-                  f'package com.lamora.app;\npublic class Widget{cls} extends LmWidget {{ int layout() {{ return R.layout.lm_w_{k}; }} }}\n'
+                  f'package com.ariobarzan.lamora;\npublic class Widget{cls} extends LmWidget {{ int layout() {{ return R.layout.lm_w_{k}; }} }}\n'   # ← تغییر ۳ (الف)
               )
 
               receivers+=f'<receiver android:name=".Widget{cls}" android:label="{title}" android:exported="true"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/lm_info_{k}"/></receiver>\n'
@@ -363,7 +363,7 @@ jobs:
 
           put(
               J+'/LmWidget.java',
-              '''package com.lamora.app;
+              '''package com.ariobarzan.lamora;   # ← تغییر ۳ (ب)
           import android.app.PendingIntent;
           import android.appwidget.AppWidgetManager;
           import android.appwidget.AppWidgetProvider;
@@ -426,7 +426,7 @@ jobs:
 
           put(
               J+'/MainActivity.java',
-              '''package com.lamora.app;
+              '''package com.ariobarzan.lamora;   # ← تغییر ۳ (ج)
 
           import android.content.Context;
           import android.content.Intent;
